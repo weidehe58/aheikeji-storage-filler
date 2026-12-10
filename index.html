@@ -131,6 +131,13 @@ function updateStorage() {
 async function refreshStat() {
   try {
     const e = await navigator.storage.estimate();
+    if (e.quota && !localStorage.getItem("totalManual")) {
+      // Quota is ~60% of total disk; snap to the nearest standard capacity.
+      const estGB = e.quota / 0.6 / 1073741824;
+      const std = [64, 128, 256, 512, 1024].reduce((a, b) =>
+        Math.abs(b - estGB) < Math.abs(a - estGB) ? b : a);
+      if (String(std) !== $("totalGB").value) { $("totalGB").value = std; updateStorage(); }
+    }
     $("stat").textContent = "本站已用: " + fmt(e.usage || 0) + " / 浏览器配额: " + fmt(e.quota || 0);
     $("barfill").style.width = e.quota ? Math.min(100, (e.usage / e.quota) * 100) + "%" : "0%";
     return e;
@@ -249,7 +256,11 @@ $("stop").addEventListener("click", () => { stopFlag = true; log("[!] 正在停�
 for (const id of ["totalGB", "freeGB"]) {
   const saved = localStorage.getItem(id);
   if (saved !== null) $(id).value = saved;
-  $(id).addEventListener("input", () => { localStorage.setItem(id, $(id).value); updateStorage(); });
+  $(id).addEventListener("input", () => {
+    localStorage.setItem(id, $(id).value);
+    if (id === "totalGB") localStorage.setItem("totalManual", "1");
+    updateStorage();
+  });
 }
 updateStorage();
 refreshStat().then(e => {
