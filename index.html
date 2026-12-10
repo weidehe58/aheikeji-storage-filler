@@ -41,13 +41,15 @@
     <div class="stat" id="stat">正在读取浏览器配额…</div>
     <div class="bar"><div id="barfill"></div></div>
     <div class="stat" id="written">本次已写入: 0 MB</div>
+    <div class="stat" id="speed"></div>
 
     <label for="target">目标占用 (GB，0 = 写到浏览器上限为止)</label>
     <input type="number" id="target" value="0" min="0" step="1" inputmode="decimal">
 
     <div class="seg" id="threads">
-      <button data-n="4" class="on">4线程</button>
       <button data-n="8">8线程</button>
+      <button data-n="16" class="on">16线程</button>
+      <button data-n="32">32线程</button>
     </div>
 
     <div class="row">
@@ -68,7 +70,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const CHUNK = 8 * 1024 * 1024;          // 8 MB per write
-let threads = 4, running = false, stopFlag = false, writtenTotal = 0;
+let threads = 16, running = false, stopFlag = false, writtenTotal = 0, startTime = 0;
 
 function log(msg) {
   const t = new Date().toTimeString().slice(0, 8);
@@ -93,14 +95,22 @@ async function refreshStat() {
     return {};
   }
 }
-function randomChunk(seed) {
-  // Incompressible data so the bytes really occupy disk space.
+function makeBuffer() {
+  // One random buffer per writer, reused with a mutated slice each round.
+  // Random data is incompressible, so reused blocks still occupy disk;
+  // generating fresh randomness for every chunk was the speed bottleneck.
   const buf = new Uint8Array(CHUNK);
   for (let off = 0; off < CHUNK; off += 65536) {
     crypto.getRandomValues(buf.subarray(off, off + 65536));
   }
-  buf[0] = seed & 0xff; buf[1] = (seed >> 8) & 0xff;
   return buf;
+}
+function mutate(buf, round) {
+  const off = (round % 32) * 262144;             // rotate a 256 KB window
+  for (let i = 0; i < 262144; i += 65536) {
+    crypto.getRandomValues(buf.subarray(off + i, off + i + 65536));
+  }
+  buf[0] = round & 0xff; buf[1] = (round >> 8) & 0xff; buf[2] = (round >> 16) & 0xff;
 }
 async function writer(id, targetBytes, root) {
   const name = "fill-" + id + ".bin";
@@ -109,12 +119,14 @@ async function writer(id, targetBytes, root) {
   const writable = await handle.createWritable({ keepExistingData: true });
   await writable.seek(file.size);
   let mine = file.size;
+  const buf = makeBuffer();
+  let round = Math.floor(mine / CHUNK);
   try {
     while (!stopFlag) {
       if (targetBytes > 0 && writtenTotal >= targetBytes) break;
-      await writable.write(randomChunk((id << 16) + (mine / CHUNK)));
+      mutate(buf, round++);
+      await writable.write(buf);
       mine += CHUNK; writtenTotal += CHUNK;
-      $("written").textContent = "本次已写入: " + fmt(writtenTotal);
       if ((mine / CHUNK) % 16 === 0) refreshStat();
     }
   } finally {
@@ -127,7 +139,12 @@ async function fill() {
     log("[-] 此浏览器不支持 OPFS，请用 Safari 打开（不要用无痕模式）");
     return;
   }
-  running = true; stopFlag = false; writtenTotal = 0;
+  running = true; stopFlag = false; writtenTotal = 0; startTime = Date.now();
+  const ticker = setInterval(() => {
+    const sec = (Date.now() - startTime) / 1000;
+    $("written").textContent = "本次已写入: " + fmt(writtenTotal);
+    $("speed").textContent = sec > 1 ? "速度: " + fmt(writtenTotal / sec) + "/s" : "";
+  }, 500);
   $("fill").disabled = true; $("release").disabled = true; $("stop").disabled = false;
   try {
     const persisted = await navigator.storage.persist().catch(() => false);
@@ -148,6 +165,7 @@ async function fill() {
   } catch (err) {
     log("[-] 失败: " + err.message);
   } finally {
+    clearInterval(ticker);
     running = false;
     $("fill").disabled = false; $("release").disabled = false; $("stop").disabled = true;
     await refreshStat();
