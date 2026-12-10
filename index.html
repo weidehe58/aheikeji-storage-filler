@@ -47,7 +47,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>阿黑科技存储占用 <span style="font-size:13px;color:#888">v3</span></h1>
+  <h1>阿黑科技存储占用 <span style="font-size:13px;color:#888">v4</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -104,7 +104,8 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const CHUNK = 8 * 1024 * 1024;          // 8 MB per write
-let threads = 32, running = false, stopFlag = false, writtenTotal = 0, startTime = 0, baselineFreeGB = null;
+let threads = 32, running = false, stopFlag = false, writtenTotal = 0, reservedTotal = 0, startTime = 0, baselineFreeGB = null;
+const GB = 1000000000; // iOS Settings reports decimal GB
 
 function log(msg) {
   const t = new Date().toTimeString().slice(0, 8);
@@ -121,7 +122,7 @@ function fmt(bytes) {
 function updateStorage() {
   const total = parseFloat($("totalGB").value) || 0;
   let remain = null;
-  if (baselineFreeGB !== null && running) remain = baselineFreeGB - writtenTotal / 1073741824;
+  if (baselineFreeGB !== null && running) remain = baselineFreeGB - writtenTotal / GB;
   else if ($("freeGB").value !== "") remain = parseFloat($("freeGB").value);
   if (!total || remain === null || isNaN(remain)) {
     $("pct").textContent = "--%"; $("remain").textContent = "剩余: -- GB"; $("usedline").textContent = "";
@@ -181,10 +182,15 @@ async function writer(id, targetBytes, root) {
   let round = Math.floor(mine / CHUNK);
   try {
     while (!stopFlag) {
-      if (targetBytes > 0 && writtenTotal >= targetBytes) break;
+      let n = CHUNK;
+      if (targetBytes > 0) {
+        n = Math.min(CHUNK, targetBytes - reservedTotal);
+        if (n <= 0) break;
+        reservedTotal += n;
+      }
       mutate(buf, round++);
-      await writable.write(buf);
-      mine += CHUNK; writtenTotal += CHUNK;
+      await writable.write(n === CHUNK ? buf : buf.subarray(0, n));
+      mine += n; writtenTotal += n;
       if ((mine / CHUNK) % 16 === 0) refreshStat();
     }
   } finally {
@@ -197,7 +203,7 @@ async function fill() {
     log("[-] 此浏览器不支持 OPFS，请用 Safari 打开（不要用无痕模式）");
     return;
   }
-  running = true; stopFlag = false; writtenTotal = 0; startTime = Date.now();
+  running = true; stopFlag = false; writtenTotal = 0; reservedTotal = 0; startTime = Date.now();
   baselineFreeGB = $("freeGB").value === "" ? null : parseFloat($("freeGB").value);
   let lastBytes = 0, lastTime = Date.now(), smooth = 0;
   const ticker = setInterval(() => {
@@ -209,7 +215,7 @@ async function fill() {
     let txt = sec > 1 ? "速度: " + fmt(smooth) + "/s（平均 " + fmt(writtenTotal / sec) + "/s）" : "";
     const tGB = parseFloat($("target").value) || 0;
     if (tGB > 0 && smooth > 0) {
-      const left = tGB * 1073741824 - writtenTotal;
+      const left = tGB * GB - writtenTotal;
       if (left > 0) txt += "，约剩 " + Math.ceil(left / smooth) + " 秒";
     }
     $("speed").textContent = txt;
@@ -219,13 +225,16 @@ async function fill() {
   $("release").disabled = true; $("stop").disabled = false;
   for (const b of $("threads").children) b.disabled = true;
   let wakeLock = null;
-  try { wakeLock = await navigator.wakeLock.request("screen"); log("[+] 已保持屏幕常亮"); } catch (e) { /* unsupported */ }
+  const grabWake = async () => { try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* unsupported */ } };
+  await grabWake(); if (wakeLock) log("[+] 已保持屏幕常亮");
+  const onVis = () => { if (running && document.visibilityState === "visible") grabWake(); };
+  document.addEventListener("visibilitychange", onVis);
   try {
     const persisted = await navigator.storage.persist().catch(() => false);
     log("[+] 持久化存储: " + (persisted ? "已批准" : "未批准（数据可能被系统回收）"));
     const est = await refreshStat();
     const targetGB = parseFloat($("target").value) || 0;
-    const targetBytes = targetGB > 0 ? targetGB * 1024 * 1024 * 1024 : 0;
+    const targetBytes = targetGB > 0 ? targetGB * GB : 0;
     log("[+] 开始写入，线程=" + threads + "，目标=" + (targetBytes ? fmt(targetBytes) : "写到上限"));
     if (est.quota) log("[+] 浏览器配额约 " + fmt(est.quota) + "，已用 " + fmt(est.usage || 0));
     const root = await navigator.storage.getDirectory();
@@ -240,8 +249,9 @@ async function fill() {
     log("[-] 失败: " + err.message);
   } finally {
     clearInterval(ticker);
+    document.removeEventListener("visibilitychange", onVis);
     if (baselineFreeGB !== null) {
-      $("freeGB").value = Math.max(0, baselineFreeGB - writtenTotal / 1073741824).toFixed(2);
+      $("freeGB").value = Math.max(0, baselineFreeGB - writtenTotal / GB).toFixed(2);
       localStorage.setItem("freeGB", $("freeGB").value);
     }
     baselineFreeGB = null;
@@ -279,7 +289,7 @@ async function release() {
     if ($("freeGB").value !== "" && freed > 0) {
       const total = parseFloat($("totalGB").value) || Infinity;
       $("freeGB").value = Math.min(total,
-        parseFloat($("freeGB").value) + freed / 1073741824).toFixed(2);
+        parseFloat($("freeGB").value) + freed / GB).toFixed(2);
       localStorage.setItem("freeGB", $("freeGB").value);
     }
     log("[+] 已释放，删除 " + n + " 个文件，释放约 " + fmt(freed));
