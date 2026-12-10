@@ -228,9 +228,31 @@ function mutate(buf, round) {
   }
   buf[0] = round & 0xff; buf[1] = (round >> 8) & 0xff; buf[2] = (round >> 16) & 0xff;
 }
+async function cacheWriter(id, targetBytes) {
+  // Fallback for browsers without OPFS writable streams: Cache Storage
+  // counts toward the same origin quota.
+  const cache = await caches.open("ahei-fill");
+  const prefix = "https://ahei-fill.local/" + id + "/";
+  const existing = (await cache.keys()).filter(r => r.url.startsWith(prefix)).length;
+  let round = existing;
+  const buf = makeBuffer();
+  while (!stopFlag) {
+    let n = CHUNK;
+    if (targetBytes > 0) {
+      n = Math.min(CHUNK, targetBytes - reservedTotal);
+      if (n <= 0) break;
+      reservedTotal += n;
+    }
+    mutate(buf, round);
+    const data = n === CHUNK ? buf.slice() : buf.slice(0, n);
+    await cache.put(prefix + round, new Response(data));
+    round++; writtenTotal += n;
+  }
+}
 async function writer(id, targetBytes, root) {
   const name = "fill-" + id + ".bin";
   const handle = await root.getFileHandle(name, { create: true });
+  if (!handle.createWritable) return cacheWriter(id, targetBytes);
   const file = await handle.getFile();
   const writable = await handle.createWritable({ keepExistingData: true });
   await writable.seek(file.size);
@@ -358,6 +380,12 @@ async function release() {
         freed += (await handle.getFile()).size;
       } catch (e) { /* not a file or size unknown */ }
       await root.removeEntry(name, { recursive: true }); n++;
+    }
+    if (window.caches) {
+      const cache = await caches.open("ahei-fill");
+      const keys = await cache.keys();
+      if (keys.length) { freed += keys.length * CHUNK; n += keys.length; }
+      await caches.delete("ahei-fill");
     }
     writtenTotal = 0;
     $("written").textContent = "本次已写入: 0 MB";
