@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.1</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.2</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -278,8 +278,9 @@ async function writer(id, targetBytes, root) {
 }
 async function fill() {
   if (running) return;
-  if (!navigator.storage || !navigator.storage.getDirectory) {
-    log("[-] 此浏览器不支持 OPFS，请用 Safari 打开（不要用无痕模式）");
+  const hasOPFS = !!(navigator.storage && navigator.storage.getDirectory);
+  if (!hasOPFS && !window.caches) {
+    log("[-] 此浏览器不支持 OPFS 和 Cache Storage，请用 Safari 打开（不要用无痕模式）");
     return;
   }
   // Guard against writing the phone to ~0: presets already leave 0.5/1 GB,
@@ -328,16 +329,18 @@ async function fill() {
   const onVis = () => { if (running && document.visibilityState === "visible") grabWake(); };
   document.addEventListener("visibilitychange", onVis);
   try {
-    const persisted = await navigator.storage.persist().catch(() => false);
+    const persisted = navigator.storage && navigator.storage.persist
+      ? await navigator.storage.persist().catch(() => false) : false;
     log("[+] 持久化存储: " + (persisted ? "已批准" : "未批准（数据可能被系统回收）"));
     const est = await refreshStat();
     const targetGB = parseFloat($("target").value) || 0;
     const targetBytes = targetGB > 0 ? targetGB * GB : 0;
     log("[+] 开始写入，线程=" + threads + "，目标=" + (targetBytes ? fmt(targetBytes) : "写到上限"));
     if (est.quota) log("[+] 浏览器配额约 " + fmt(est.quota) + "，已用 " + fmt(est.usage || 0));
-    const root = await navigator.storage.getDirectory();
+    const root = hasOPFS ? await navigator.storage.getDirectory() : null;
+    if (!root) log("[+] 此浏览器无 OPFS，改用 Cache Storage 备用写入（同一配额，一键释放可清）");
     const jobs = [];
-    for (let i = 0; i < threads; i++) jobs.push(writer(i, targetBytes, root));
+    for (let i = 0; i < threads; i++) jobs.push(root ? writer(i, targetBytes, root) : cacheWriter(i, targetBytes));
     const results = await Promise.allSettled(jobs);
     for (const r of results) {
       if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
@@ -368,18 +371,20 @@ async function release() {
   if (running) { stopFlag = true; log("[!] 先停止写入，等几秒再点释放"); return; }
   $("release").disabled = true;
   try {
-    const root = await navigator.storage.getDirectory();
     let n = 0, freed = 0;
-    const names = [];
-    if (root.entries) { for await (const [name] of root.entries()) names.push(name); }
-    else if (root.keys) { for await (const name of root.keys()) names.push(name); }
-    log("[+] 找到 " + names.length + " 个文件");
-    for (const name of names) {
-      try {
-        const handle = await root.getFileHandle(name);
-        freed += (await handle.getFile()).size;
-      } catch (e) { /* not a file or size unknown */ }
-      await root.removeEntry(name, { recursive: true }); n++;
+    if (navigator.storage && navigator.storage.getDirectory) {
+      const root = await navigator.storage.getDirectory();
+      const names = [];
+      if (root.entries) { for await (const [name] of root.entries()) names.push(name); }
+      else if (root.keys) { for await (const name of root.keys()) names.push(name); }
+      log("[+] 找到 " + names.length + " 个文件");
+      for (const name of names) {
+        try {
+          const handle = await root.getFileHandle(name);
+          freed += (await handle.getFile()).size;
+        } catch (e) { /* not a file or size unknown */ }
+        await root.removeEntry(name, { recursive: true }); n++;
+      }
     }
     if (window.caches) {
       const cache = await caches.open("ahei-fill");
