@@ -49,11 +49,39 @@
   #log { background:#000; color:#3f3; font-family:ui-monospace,Menlo,monospace; font-size:12px;
          line-height:1.5; border-radius:12px; padding:12px; height:300px; overflow-y:auto;
          white-space:pre-wrap; word-break:break-all; }
+  body.locked .wrap { display:none; }
+  #gate { position:fixed; inset:0; z-index:99; display:none;
+    background:linear-gradient(160deg,#0d7a5c,#12a37c 55%,#14b8a6);
+    align-items:center; justify-content:center; padding:20px; }
+  body.locked #gate { display:flex; }
+  .gate-card { background:#fff; border-radius:18px; padding:28px 22px; width:100%; max-width:360px; text-align:center;
+    box-shadow:0 18px 50px rgba(0,0,0,.25); }
+  .gate-card h2 { margin:0 0 6px; font-size:22px; font-weight:800;
+    background:linear-gradient(90deg,#0d7a5c,#14b8a6);
+    -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .gate-card p { margin:0 0 18px; color:#777; font-size:14px; }
+  .gate-card input { width:100%; font-size:18px; text-align:center; letter-spacing:2px;
+    padding:13px 12px; border:1px solid #d1d1d6; border-radius:12px; margin-bottom:14px; }
+  .gate-card button { width:100%; border:0; border-radius:12px; padding:15px 0;
+    font-size:16px; font-weight:700; color:#fff;
+    background:linear-gradient(90deg,#0f9d76,#14b8a6); }
+  #gateErr { color:#ff3b30; font-size:14px; min-height:20px; margin-top:12px; }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+  .shake { animation:shake .3s; }
 </style>
 </head>
-<body>
+<body class="locked">
+<div id="gate">
+  <div class="gate-card" id="gateCard">
+    <h2>阿黑科技存储占用</h2>
+    <p>请输入授权密码</p>
+    <input type="password" id="gateInput" placeholder="授权密码" autocomplete="current-password">
+    <button id="gateBtn">解锁进入</button>
+    <div id="gateErr"></div>
+  </div>
+</div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.1</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -106,6 +134,29 @@
   <div id="log"></div>
 </div>
 
+<script>
+"use strict";
+// Password gate: hash only, change by replacing the hash below.
+const GATE_HASH = "e24da8d968d64f971df18ab7eea10cbff0a64c24fe719a4b91bb27026edcec01";
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function tryUnlock() {
+  const v = document.getElementById("gateInput").value;
+  if (await sha256hex(v) === GATE_HASH) {
+    sessionStorage.setItem("ahei-unlocked", "1");
+    document.body.classList.remove("locked");
+  } else {
+    document.getElementById("gateErr").textContent = "密码错误";
+    const card = document.getElementById("gateCard");
+    card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+  }
+}
+document.getElementById("gateBtn").addEventListener("click", tryUnlock);
+document.getElementById("gateInput").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
+if (sessionStorage.getItem("ahei-unlocked") === "1") document.body.classList.remove("locked");
+</script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -208,6 +259,25 @@ async function fill() {
   if (!navigator.storage || !navigator.storage.getDirectory) {
     log("[-] 此浏览器不支持 OPFS，请用 Safari 打开（不要用无痕模式）");
     return;
+  }
+  // Guard against writing the phone to ~0: presets already leave 0.5/1 GB,
+  // but a manual target or "write to quota max" (target 0) has no such cap.
+  // If the user told us the current free space, estimate what this run will
+  // actually write (capped by remaining browser quota) and confirm first
+  // when it would leave less than 0.5 GB.
+  const freeNow = parseFloat($("freeGB").value);
+  if (!isNaN(freeNow)) {
+    let quotaLeftGB = Infinity;
+    try {
+      const e = await navigator.storage.estimate();
+      if (e.quota) quotaLeftGB = Math.max(0, (e.quota - (e.usage || 0)) / GB);
+    } catch (err) { /* estimate unavailable: fall back to target alone */ }
+    const wantGB = parseFloat($("target").value) || 0;
+    const plannedGB = wantGB > 0 ? Math.min(wantGB, quotaLeftGB) : quotaLeftGB;
+    if (plannedGB > freeNow - 0.5) {
+      const ok = confirm("按当前剩余 " + freeNow.toFixed(2) + " GB 算，这次写入会把手机占到只剩不到 0.5 GB，甚至接近写满。\n\n想留余量请取消，改用「占到只剩0.5G / 1G」预设。确定还要继续吗？");
+      if (!ok) { log("[!] 已取消写入（防写满拦截）"); return; }
+    }
   }
   running = true; stopFlag = false; writtenTotal = 0; reservedTotal = 0; startTime = Date.now();
   baselineFreeGB = $("freeGB").value === "" ? null : parseFloat($("freeGB").value);
