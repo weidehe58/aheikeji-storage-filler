@@ -231,20 +231,43 @@ async function fill() {
   }
 }
 async function release() {
-  if (running) { log("[!] 正在写入，先点停止"); return; }
+  log("[+] 正在释放…");
+  if (running) { stopFlag = true; log("[!] 先停止写入，等几秒再点释放"); return; }
+  $("release").disabled = true;
   try {
     const root = await navigator.storage.getDirectory();
-    let n = 0;
-    for await (const name of root.keys()) { await root.removeEntry(name, { recursive: true }); n++; }
+    let n = 0, freed = 0;
+    const names = [];
+    if (root.entries) { for await (const [name] of root.entries()) names.push(name); }
+    else if (root.keys) { for await (const name of root.keys()) names.push(name); }
+    log("[+] 找到 " + names.length + " 个文件");
+    for (const name of names) {
+      try {
+        const handle = await root.getFileHandle(name);
+        freed += (await handle.getFile()).size;
+      } catch (e) { /* not a file or size unknown */ }
+      await root.removeEntry(name, { recursive: true }); n++;
+    }
     writtenTotal = 0;
     $("written").textContent = "本次已写入: 0 MB";
-    log("[+] 已释放，删除 " + n + " 个文件。剩余空间请按设置里数字重新填上方");
+    $("speed").textContent = "";
+    if ($("freeGB").value !== "" && freed > 0) {
+      const total = parseFloat($("totalGB").value) || Infinity;
+      $("freeGB").value = Math.min(total,
+        parseFloat($("freeGB").value) + freed / 1073741824).toFixed(2);
+      localStorage.setItem("freeGB", $("freeGB").value);
+    }
+    log("[+] 已释放，删除 " + n + " 个文件，释放约 " + fmt(freed));
+    log("[+] 设置里 Safari 占用可能延迟刷新，稍等或重启后看");
   } catch (err) {
     log("[-] 释放失败: " + err.message);
+  } finally {
+    $("release").disabled = false;
   }
   await refreshStat();
   updateStorage();
 }
+window.addEventListener("error", e => log("[-] 页面错误: " + e.message));
 $("threads").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   threads = parseInt(b.dataset.n, 10);
