@@ -137,7 +137,7 @@
 <script>
 "use strict";
 // Password gate: hash only, change by replacing the hash below.
-const GATE_HASH = "e24da8d968d64f971df18ab7eea10cbff0a64c24fe719a4b91bb27026edcec01";
+const GATE_HASH = "c8206bdbdb7666ed3d86532bb7700f5b1574fa0e71794d4e15eb497d833bfbd7";
 async function sha256hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
