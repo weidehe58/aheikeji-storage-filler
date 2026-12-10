@@ -10,7 +10,13 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin:0; font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif; background:#f2f2f7; color:#111; }
   .wrap { max-width:520px; margin:0 auto; padding:20px 16px 40px; }
-  h1 { font-size:22px; text-align:center; margin:10px 0 18px; }
+  h1 { text-align:center; margin:14px 0 18px; }
+  h1 .brand { display:block; font-size:30px; font-weight:800; letter-spacing:2px;
+    background:linear-gradient(90deg,#0d7a5c,#12a37c,#14b8a6);
+    -webkit-background-clip:text; background-clip:text; color:transparent; }
+  h1 .sub { display:inline-block; margin-top:8px; font-size:11px; letter-spacing:4px;
+    color:#0d7a5c; background:#e3f5ec; border:1px solid #bfe6d4;
+    padding:4px 12px 4px 16px; border-radius:999px; }
   .card { background:#fff; border-radius:14px; padding:16px; margin-bottom:14px; }
   .card h2 { font-size:17px; margin:0 0 10px; }
   .stat { text-align:center; color:#333; font-size:15px; margin:6px 0; }
@@ -47,7 +53,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>阿黑科技存储占用 <span style="font-size:13px;color:#888">v4</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
