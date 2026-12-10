@@ -27,16 +27,16 @@
   label { font-size:14px; color:#555; display:block; margin:10px 0 6px; }
   input[type=number] { width:100%; font-size:17px; padding:11px 12px; border:1px solid #d1d1d6; border-radius:10px; }
   .hint { font-size:13px; color:#666; line-height:1.55; }
-  .storage-card { background:linear-gradient(160deg,#3b2d5c,#241a3f); color:#fff; border-radius:14px; padding:18px 16px; margin-bottom:14px; }
+  .storage-card { background:linear-gradient(160deg,#0d7a5c,#12a37c 55%,#14b8a6); color:#fff; border-radius:14px; padding:18px 16px; margin-bottom:14px; }
   .storage-card h2 { font-size:20px; margin:0; }
   .pct { font-size:56px; font-weight:700; text-align:center; margin:14px 0 10px; }
-  .rainbow { height:26px; background:rgba(0,0,0,.45); border-radius:13px; overflow:hidden; }
+  .rainbow { height:26px; background:rgba(0,0,0,.28); border-radius:13px; overflow:hidden; }
   .rainbow > div { height:100%; width:0%; border-radius:13px;
     background:linear-gradient(90deg,#ff3b5c,#ff9500,#ffcc00,#34c759,#32ade6,#007aff,#af52de);
     transition:width .4s; }
-  .remain { text-align:center; color:#cfc8e8; font-size:17px; margin-top:12px; }
-  .storage-card label { color:#cfc8e8; }
-  .storage-card input[type=number] { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.25); color:#fff; }
+  .remain { text-align:center; color:#e6fff5; font-size:17px; margin-top:12px; }
+  .storage-card label { color:#e6fff5; }
+  .storage-card input[type=number] { background:rgba(255,255,255,.18); border-color:rgba(255,255,255,.35); color:#fff; }
   .two { display:flex; gap:12px; } .two > div { flex:1; }
   #log { background:#000; color:#3f3; font-family:ui-monospace,Menlo,monospace; font-size:12px;
          line-height:1.5; border-radius:12px; padding:12px; height:300px; overflow-y:auto;
@@ -45,13 +45,14 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>阿黑科技存储占用</h1>
+  <h1>阿黑科技存储占用 <span style="font-size:13px;color:#888">v3</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
     <div class="pct" id="pct">--%</div>
     <div class="rainbow"><div id="rainbowfill"></div></div>
     <div class="remain" id="remain">剩余: -- GB</div>
+    <div class="remain" id="usedline" style="font-size:14px;margin-top:4px"></div>
     <div class="two">
       <div>
         <label for="totalGB">总容量 (GB)</label>
@@ -62,7 +63,7 @@
         <input type="number" id="freeGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 39.24">
       </div>
     </div>
-    <p class="hint" style="color:#a99fd0">网页读不到整机剩余空间。填一次设置里看到的剩余，写入时这里实时扣减。</p>
+    <p class="hint" style="color:#d3f5e6">网页读不到整机剩余空间。填一次设置里看到的剩余，写入时这里实时扣减。</p>
   </div>
 
   <div class="card">
@@ -73,12 +74,17 @@
     <div class="stat" id="speed"></div>
 
     <label for="target">目标占用 (GB，0 = 写到浏览器上限为止)</label>
-    <input type="number" id="target" value="0" min="0" step="1" inputmode="decimal">
+    <input type="number" id="target" value="0" min="0" step="0.1" inputmode="decimal">
+    <div class="seg" id="presets">
+      <button data-p="max">写到上限</button>
+      <button data-p="leave05">占到只剩0.5G</button>
+      <button data-p="leave1">占到只剩1G</button>
+    </div>
 
     <div class="seg" id="threads">
       <button data-n="8">8线程</button>
-      <button data-n="16" class="on">16线程</button>
-      <button data-n="32">32线程</button>
+      <button data-n="16">16线程</button>
+      <button data-n="32" class="on">32线程</button>
     </div>
 
     <div class="row">
@@ -99,7 +105,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const CHUNK = 8 * 1024 * 1024;          // 8 MB per write
-let threads = 16, running = false, stopFlag = false, writtenTotal = 0, startTime = 0, baselineFreeGB = null;
+let threads = 32, running = false, stopFlag = false, writtenTotal = 0, startTime = 0, baselineFreeGB = null;
 
 function log(msg) {
   const t = new Date().toTimeString().slice(0, 8);
@@ -119,13 +125,15 @@ function updateStorage() {
   if (baselineFreeGB !== null && running) remain = baselineFreeGB - writtenTotal / 1073741824;
   else if ($("freeGB").value !== "") remain = parseFloat($("freeGB").value);
   if (!total || remain === null || isNaN(remain)) {
-    $("pct").textContent = "--%"; $("remain").textContent = "剩余: -- GB";
+    $("pct").textContent = "--%"; $("remain").textContent = "剩余: -- GB"; $("usedline").textContent = "";
     $("rainbowfill").style.width = "0%"; return;
   }
   remain = Math.max(0, remain);
   const pct = Math.min(100, Math.max(0, (1 - remain / total) * 100));
   $("pct").textContent = pct.toFixed(0) + "%";
   $("remain").textContent = "剩余: " + remain.toFixed(2) + " GB";
+  $("remain").style.color = remain < 1 ? "#ff6b81" : "";
+  $("usedline").textContent = "已用 " + (total - remain).toFixed(2) + " / " + total + " GB";
   $("rainbowfill").style.width = pct + "%";
 }
 async function refreshStat() {
@@ -192,13 +200,27 @@ async function fill() {
   }
   running = true; stopFlag = false; writtenTotal = 0; startTime = Date.now();
   baselineFreeGB = $("freeGB").value === "" ? null : parseFloat($("freeGB").value);
+  let lastBytes = 0, lastTime = Date.now(), smooth = 0;
   const ticker = setInterval(() => {
-    const sec = (Date.now() - startTime) / 1000;
+    const now = Date.now(), sec = (now - startTime) / 1000;
+    const inst = (writtenTotal - lastBytes) / Math.max(0.001, (now - lastTime) / 1000);
+    smooth = smooth ? smooth * 0.6 + inst * 0.4 : inst;
+    lastBytes = writtenTotal; lastTime = now;
     $("written").textContent = "本次已写入: " + fmt(writtenTotal);
-    $("speed").textContent = sec > 1 ? "速度: " + fmt(writtenTotal / sec) + "/s" : "";
+    let txt = sec > 1 ? "速度: " + fmt(smooth) + "/s（平均 " + fmt(writtenTotal / sec) + "/s）" : "";
+    const tGB = parseFloat($("target").value) || 0;
+    if (tGB > 0 && smooth > 0) {
+      const left = tGB * 1073741824 - writtenTotal;
+      if (left > 0) txt += "，约剩 " + Math.ceil(left / smooth) + " 秒";
+    }
+    $("speed").textContent = txt;
     updateStorage();
   }, 500);
-  $("fill").disabled = true; $("release").disabled = true; $("stop").disabled = false;
+  $("fill").disabled = true; $("fill").textContent = "写入中…";
+  $("release").disabled = true; $("stop").disabled = false;
+  for (const b of $("threads").children) b.disabled = true;
+  let wakeLock = null;
+  try { wakeLock = await navigator.wakeLock.request("screen"); log("[+] 已保持屏幕常亮"); } catch (e) { /* unsupported */ }
   try {
     const persisted = await navigator.storage.persist().catch(() => false);
     log("[+] 持久化存储: " + (persisted ? "已批准" : "未批准（数据可能被系统回收）"));
@@ -225,12 +247,16 @@ async function fill() {
     }
     baselineFreeGB = null;
     running = false;
-    $("fill").disabled = false; $("release").disabled = false; $("stop").disabled = true;
+    try { if (wakeLock) await wakeLock.release(); } catch (e) { /* ignore */ }
+    $("fill").disabled = false; $("fill").textContent = "一键占满存储";
+    $("release").disabled = false; $("stop").disabled = true;
+    for (const b of $("threads").children) b.disabled = false;
     await refreshStat();
     log("[+] 本次共写入 " + fmt(writtenTotal));
   }
 }
 async function release() {
+  if (!running && !confirm("释放本站占用的全部空间？")) return;
   log("[+] 正在释放…");
   if (running) { stopFlag = true; log("[!] 先停止写入，等几秒再点释放"); return; }
   $("release").disabled = true;
@@ -273,6 +299,16 @@ $("threads").addEventListener("click", e => {
   threads = parseInt(b.dataset.n, 10);
   for (const x of $("threads").children) x.classList.toggle("on", x === b);
 });
+$("presets").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.p === "max") { $("target").value = 0; log("[+] 目标: 写到浏览器上限"); return; }
+  const leave = b.dataset.p === "leave05" ? 0.5 : 1;
+  const free = parseFloat($("freeGB").value);
+  if (isNaN(free)) { log("[!] 先在上方填当前剩余，再用这个预设"); return; }
+  $("target").value = Math.max(0, free - leave).toFixed(2);
+  log("[+] 目标: 写入 " + $("target").value + " GB，占到只剩约 " + leave + " GB");
+});
+window.addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
 $("fill").addEventListener("click", fill);
 $("release").addEventListener("click", release);
 $("stop").addEventListener("click", () => { stopFlag = true; log("[!] 正在停止…"); });
