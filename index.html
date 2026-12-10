@@ -23,6 +23,8 @@
   .row button { flex:1; }
   button.big { border:0; border-radius:12px; padding:15px 0; font-size:16px; font-weight:600; color:#fff; background:#007aff; }
   button.big.gray { background:#8e8e93; }
+  button.big.red { background:#ff3b30; }
+  button.big.green { background:linear-gradient(90deg,#0f9d76,#14b8a6); }
   button.big:disabled { opacity:.45; }
   label { font-size:14px; color:#555; display:block; margin:10px 0 6px; }
   input[type=number] { width:100%; font-size:17px; padding:11px 12px; border:1px solid #d1d1d6; border-radius:10px; }
@@ -59,7 +61,7 @@
         <input type="number" id="totalGB" value="128" min="1" step="1" inputmode="decimal">
       </div>
       <div>
-        <label for="freeGB">当前剩余 (GB，照设置里填)</label>
+        <label for="freeGB">当前剩余 (GB)</label>
         <input type="number" id="freeGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 39.24">
       </div>
     </div>
@@ -88,10 +90,10 @@
 
     <div class="row">
       <button class="big" id="fill">一键占满存储</button>
-      <button class="big gray" id="release">一键释放</button>
+      <button class="big green" id="release">一键释放</button>
     </div>
     <div class="row" style="margin-top:12px">
-      <button class="big gray" id="stop" disabled>停止写入</button>
+      <button class="big red" id="stop" disabled>停止写入</button>
     </div>
   </div>
 
