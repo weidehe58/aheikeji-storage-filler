@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.2</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.3</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -120,6 +120,11 @@
       <button data-n="8">8线程</button>
       <button data-n="16">16线程</button>
       <button data-n="32" class="on">32线程</button>
+    </div>
+
+    <div class="seg" id="engine">
+      <button data-e="idb" class="on">IndexedDB（监管机）</button>
+      <button data-e="opfs">OPFS</button>
     </div>
 
     <div class="row">
@@ -161,7 +166,7 @@ if (sessionStorage.getItem("ahei-unlocked") === "1") document.body.classList.rem
 "use strict";
 const $ = id => document.getElementById(id);
 const CHUNK = 8 * 1024 * 1024;          // 8 MB per write
-let threads = 32, running = false, stopFlag = false, writtenTotal = 0, reservedTotal = 0, startTime = 0, baselineFreeGB = null;
+let threads = 32, engine = "idb", running = false, stopFlag = false, writtenTotal = 0, reservedTotal = 0, startTime = 0, baselineFreeGB = null;
 const GB = 1000000000; // iOS Settings reports decimal GB
 
 function log(msg) {
@@ -228,6 +233,63 @@ function mutate(buf, round) {
   }
   buf[0] = round & 0xff; buf[1] = (round >> 8) & 0xff; buf[2] = (round >> 16) & 0xff;
 }
+function openIDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("ahei-fill-idb", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("chunks");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function idbPut(db, key, blob) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("chunks", "readwrite");
+    tx.objectStore("chunks").put(blob, key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB 写入中止"));
+  });
+}
+async function idbWriter(id, targetBytes, db) {
+  // IndexedDB Blob storage: the route other filler pages use, and the one
+  // that still writes on supervised devices where OPFS writable streams
+  // are missing. Same origin quota, releasable by deleting the database.
+  const buf = makeBuffer();
+  let round = 0;
+  while (!stopFlag) {
+    let n = CHUNK;
+    if (targetBytes > 0) {
+      n = Math.min(CHUNK, targetBytes - reservedTotal);
+      if (n <= 0) break;
+      reservedTotal += n;
+    }
+    mutate(buf, round);
+    const data = n === CHUNK ? buf.slice() : buf.slice(0, n);
+    await idbPut(db, Date.now() + "-" + id + "-" + round + "-" + n, new Blob([data]));
+    round++; writtenTotal += n;
+  }
+}
+async function idbStats() {
+  const db = await openIDB();
+  try {
+    const keys = await new Promise((resolve, reject) => {
+      const req = db.transaction("chunks").objectStore("chunks").getAllKeys();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    let bytes = 0;
+    for (const k of keys) bytes += parseInt(String(k).split("-").pop(), 10) || 0;
+    return { count: keys.length, bytes };
+  } finally { db.close(); }
+}
+function idbClear() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase("ahei-fill-idb");
+    req.onsuccess = resolve;
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error("IndexedDB 删除被占用，关掉其他本站标签页再试"));
+  });
+}
 async function cacheWriter(id, targetBytes) {
   // Fallback for browsers without OPFS writable streams: Cache Storage
   // counts toward the same origin quota.
@@ -279,7 +341,11 @@ async function writer(id, targetBytes, root) {
 async function fill() {
   if (running) return;
   const hasOPFS = !!(navigator.storage && navigator.storage.getDirectory);
-  if (!hasOPFS && !window.caches) {
+  if (engine === "idb" && !window.indexedDB) {
+    log("[-] 此浏览器不支持 IndexedDB，请用 Safari 打开（不要用无痕模式）");
+    return;
+  }
+  if (engine === "opfs" && !hasOPFS && !window.caches) {
     log("[-] 此浏览器不支持 OPFS 和 Cache Storage，请用 Safari 打开（不要用无痕模式）");
     return;
   }
@@ -323,6 +389,7 @@ async function fill() {
   $("fill").disabled = true; $("fill").textContent = "写入中…";
   $("release").disabled = true; $("stop").disabled = false;
   for (const b of $("threads").children) b.disabled = true;
+  for (const b of $("engine").children) b.disabled = true;
   let wakeLock = null;
   const grabWake = async () => { try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* unsupported */ } };
   await grabWake(); if (wakeLock) log("[+] 已保持屏幕常亮");
@@ -335,15 +402,26 @@ async function fill() {
     const est = await refreshStat();
     const targetGB = parseFloat($("target").value) || 0;
     const targetBytes = targetGB > 0 ? targetGB * GB : 0;
-    log("[+] 开始写入，线程=" + threads + "，目标=" + (targetBytes ? fmt(targetBytes) : "写到上限"));
+    log("[+] 开始写入，引擎=" + (engine === "idb" ? "IndexedDB" : "OPFS") + "，线程=" + threads + "，目标=" + (targetBytes ? fmt(targetBytes) : "写到上限"));
     if (est.quota) log("[+] 浏览器配额约 " + fmt(est.quota) + "，已用 " + fmt(est.usage || 0));
-    const root = hasOPFS ? await navigator.storage.getDirectory() : null;
-    if (!root) log("[+] 此浏览器无 OPFS，改用 Cache Storage 备用写入（同一配额，一键释放可清）");
     const jobs = [];
-    for (let i = 0; i < threads; i++) jobs.push(root ? writer(i, targetBytes, root) : cacheWriter(i, targetBytes));
-    const results = await Promise.allSettled(jobs);
-    for (const r of results) {
-      if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
+    if (engine === "idb") {
+      const db = await openIDB();
+      try {
+        for (let i = 0; i < threads; i++) jobs.push(idbWriter(i, targetBytes, db));
+        const results = await Promise.allSettled(jobs);
+        for (const r of results) {
+          if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
+        }
+      } finally { db.close(); }
+    } else {
+      const root = hasOPFS ? await navigator.storage.getDirectory() : null;
+      if (!root) log("[+] 此浏览器无 OPFS，改用 Cache Storage 备用写入（同一配额，一键释放可清）");
+      for (let i = 0; i < threads; i++) jobs.push(root ? writer(i, targetBytes, root) : cacheWriter(i, targetBytes));
+      const results = await Promise.allSettled(jobs);
+      for (const r of results) {
+        if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
+      }
     }
     log(stopFlag ? "[!] 已手动停止" : "[+] 写入结束（达到目标或配额上限）");
   } catch (err) {
@@ -361,6 +439,7 @@ async function fill() {
     $("fill").disabled = false; $("fill").textContent = "一键占满存储";
     $("release").disabled = false; $("stop").disabled = true;
     for (const b of $("threads").children) b.disabled = false;
+    for (const b of $("engine").children) b.disabled = false;
     await refreshStat();
     log("[+] 本次共写入 " + fmt(writtenTotal));
   }
@@ -385,6 +464,11 @@ async function release() {
         } catch (e) { /* not a file or size unknown */ }
         await root.removeEntry(name, { recursive: true }); n++;
       }
+    }
+    if (window.indexedDB) {
+      const s = await idbStats();
+      if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
+      await idbClear();
     }
     if (window.caches) {
       const cache = await caches.open("ahei-fill");
@@ -416,6 +500,12 @@ $("threads").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   threads = parseInt(b.dataset.n, 10);
   for (const x of $("threads").children) x.classList.toggle("on", x === b);
+});
+$("engine").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  engine = b.dataset.e;
+  for (const x of $("engine").children) x.classList.toggle("on", x === b);
+  log("[+] 写入引擎: " + (engine === "idb" ? "IndexedDB（监管机用这个）" : "OPFS"));
 });
 $("presets").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
