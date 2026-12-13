@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.3</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.4</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -264,7 +264,9 @@ async function idbWriter(id, targetBytes, db) {
       reservedTotal += n;
     }
     mutate(buf, round);
-    const data = n === CHUNK ? buf.slice() : buf.slice(0, n);
+    // Blob snapshots its parts, so no extra full-chunk copy is needed;
+    // that copy doubled each writer's memory footprint.
+    const data = n === CHUNK ? buf : buf.subarray(0, n);
     await idbPut(db, Date.now() + "-" + id + "-" + round + "-" + n, new Blob([data]));
     round++; writtenTotal += n;
   }
@@ -306,7 +308,7 @@ async function cacheWriter(id, targetBytes) {
       reservedTotal += n;
     }
     mutate(buf, round);
-    const data = n === CHUNK ? buf.slice() : buf.slice(0, n);
+    const data = n === CHUNK ? buf : buf.subarray(0, n);
     await cache.put(prefix + round, new Response(data));
     round++; writtenTotal += n;
   }
@@ -406,9 +408,15 @@ async function fill() {
     if (est.quota) log("[+] 浏览器配额约 " + fmt(est.quota) + "，已用 " + fmt(est.usage || 0));
     const jobs = [];
     if (engine === "idb") {
+      // Read-write transactions on one object store run serially, so 32
+      // writers only queue 8 MB blobs in memory (crash risk on smaller
+      // supervised devices, and up to ~256 MB still lands after Stop).
+      // Cap real concurrency; throughput is bound by the store, not writers.
+      const idbThreads = Math.min(threads, 8);
+      if (idbThreads !== threads) log("[+] IndexedDB 实际并发 " + idbThreads + "（同库事务串行，多开只堆内存）");
       const db = await openIDB();
       try {
-        for (let i = 0; i < threads; i++) jobs.push(idbWriter(i, targetBytes, db));
+        for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, db));
         const results = await Promise.allSettled(jobs);
         for (const r of results) {
           if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
@@ -451,31 +459,40 @@ async function release() {
   $("release").disabled = true;
   try {
     let n = 0, freed = 0;
-    if (navigator.storage && navigator.storage.getDirectory) {
-      const root = await navigator.storage.getDirectory();
-      const names = [];
-      if (root.entries) { for await (const [name] of root.entries()) names.push(name); }
-      else if (root.keys) { for await (const name of root.keys()) names.push(name); }
-      log("[+] 找到 " + names.length + " 个文件");
-      for (const name of names) {
-        try {
-          const handle = await root.getFileHandle(name);
-          freed += (await handle.getFile()).size;
-        } catch (e) { /* not a file or size unknown */ }
-        await root.removeEntry(name, { recursive: true }); n++;
+    // Each engine is isolated: on supervised devices OPFS is crippled and
+    // may throw, and that must not stop IndexedDB (where the fill actually
+    // lives) from being cleared.
+    try {
+      if (navigator.storage && navigator.storage.getDirectory) {
+        const root = await navigator.storage.getDirectory();
+        const names = [];
+        if (root.entries) { for await (const [name] of root.entries()) names.push(name); }
+        else if (root.keys) { for await (const name of root.keys()) names.push(name); }
+        log("[+] 找到 " + names.length + " 个文件");
+        for (const name of names) {
+          try {
+            const handle = await root.getFileHandle(name);
+            freed += (await handle.getFile()).size;
+          } catch (e) { /* not a file or size unknown */ }
+          await root.removeEntry(name, { recursive: true }); n++;
+        }
       }
-    }
-    if (window.indexedDB) {
-      const s = await idbStats();
-      if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
-      await idbClear();
-    }
-    if (window.caches) {
-      const cache = await caches.open("ahei-fill");
-      const keys = await cache.keys();
-      if (keys.length) { freed += keys.length * CHUNK; n += keys.length; }
-      await caches.delete("ahei-fill");
-    }
+    } catch (e) { log("[!] OPFS 清理失败（不影响其他引擎）: " + e.message); }
+    try {
+      if (window.indexedDB) {
+        const s = await idbStats();
+        if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
+        await idbClear();
+      }
+    } catch (e) { log("[-] IndexedDB 清理失败: " + e.message); }
+    try {
+      if (window.caches) {
+        const cache = await caches.open("ahei-fill");
+        const keys = await cache.keys();
+        if (keys.length) { freed += keys.length * CHUNK; n += keys.length; }
+        await caches.delete("ahei-fill");
+      }
+    } catch (e) { log("[!] Cache 清理失败（不影响其他引擎）: " + e.message); }
     writtenTotal = 0;
     $("written").textContent = "本次已写入: 0 MB";
     $("speed").textContent = "";
