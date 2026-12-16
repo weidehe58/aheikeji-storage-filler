@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.4</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.5</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -114,6 +114,12 @@
       <button data-p="max">写到上限</button>
       <button data-p="leave05">占到只剩0.5G</button>
       <button data-p="leave1">占到只剩1G</button>
+    </div>
+
+    <label for="needGB">更新需要 (GB，软件更新里那个数，如 10.46)</label>
+    <input type="number" id="needGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 10.46">
+    <div class="seg" id="optimizePreset">
+      <button id="leaveNeed">卡优化弹窗：占到只剩「需要-1G」</button>
     </div>
 
     <div class="seg" id="threads">
@@ -533,6 +539,23 @@ $("presets").addEventListener("click", e => {
   $("target").value = Math.max(0, free - leave).toFixed(2);
   log("[+] 目标: 写入 " + $("target").value + " GB，占到只剩约 " + leave + " GB");
 });
+$("leaveNeed").addEventListener("click", () => {
+  const need = parseFloat($("needGB").value);
+  const free = parseFloat($("freeGB").value);
+  if (isNaN(need) || need <= 1.5) { log("[!] 先填更新需要多少 GB（软件更新里那个数）"); return; }
+  if (isNaN(free)) { log("[!] 先在上方填当前剩余，再用这个预设"); return; }
+  const leave = need - 1;
+  if (free <= leave) {
+    if (free > need - 2) log("[+] 当前剩余 " + free.toFixed(2) + " GB，已在优化弹窗区间（比需要少 0.5–2G），不用再占，直接去点软件更新");
+    else log("[!] 当前剩余 " + free.toFixed(2) + " GB，比需要少超过 2G，太满了不会弹优化。先释放/删东西，把剩余回到约 " + leave.toFixed(2) + " GB");
+    return;
+  }
+  $("target").value = (free - leave).toFixed(2);
+  log("[+] 目标: 写入 " + $("target").value + " GB，占到只剩约 " + leave.toFixed(2) + " GB（比更新需要少 1G，卡优化弹窗）");
+});
+const savedNeed = localStorage.getItem("needGB");
+if (savedNeed !== null) $("needGB").value = savedNeed;
+$("needGB").addEventListener("input", () => localStorage.setItem("needGB", $("needGB").value));
 window.addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
 $("fill").addEventListener("click", fill);
 $("release").addEventListener("click", release);
