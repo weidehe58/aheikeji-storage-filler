@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.6</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.7</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -135,6 +135,11 @@
       <button data-e="opfs">OPFS</button>
     </div>
 
+    <label for="releaseGB">释放一点点 (GB，只释放这么多，不全释放)</label>
+    <input type="number" id="releaseGB" value="1" min="0.1" step="0.5" inputmode="decimal">
+    <div class="row" style="margin-bottom:12px">
+      <button class="big green" id="releasePart">释放一点点</button>
+    </div>
     <div class="row">
       <button class="big" id="fill">一键占满存储</button>
       <button class="big green" id="release">一键释放</button>
@@ -520,6 +525,62 @@ async function release() {
   await refreshStat();
   updateStorage();
 }
+
+async function releasePart() {
+  if (running) { log("[!] 先停止写入再释放"); return; }
+  const wantGB = parseFloat($("releaseGB").value);
+  if (isNaN(wantGB) || wantGB <= 0) { log("[!] 先填要释放多少 GB"); return; }
+  let remain = wantGB * GB, freed = 0;
+  $("releasePart").disabled = true;
+  try {
+    // IndexedDB: delete chunks until amount reached (8MB granularity)
+    try {
+      if (window.indexedDB && remain > 0) {
+        const db = await openIDB();
+        try {
+          const keys = await new Promise((res, rej) => { const r = db.transaction("chunks").objectStore("chunks").getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+          const del = [];
+          for (const k of keys) { if (remain <= 0) break; const n = parseInt(String(k).split("-").pop(), 10) || CHUNK; del.push(k); freed += n; remain -= n; }
+          if (del.length) await new Promise((res, rej) => { const tx = db.transaction("chunks", "readwrite"); const st = tx.objectStore("chunks"); for (const k of del) st.delete(k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+          if (del.length) log("[+] IndexedDB 删除 " + del.length + " 块");
+        } finally { db.close(); }
+      }
+    } catch (e) { log("[!] IndexedDB 部分释放失败: " + e.message); }
+    // Cache Storage
+    try {
+      if (window.caches && remain > 0) {
+        const cache = await caches.open("ahei-fill");
+        for (const req of await cache.keys()) { if (remain <= 0) break; await cache.delete(req); freed += CHUNK; remain -= CHUNK; }
+      }
+    } catch (e) { log("[!] Cache 部分释放失败: " + e.message); }
+    // OPFS: truncate files
+    try {
+      if (navigator.storage && navigator.storage.getDirectory && remain > 0) {
+        const root = await navigator.storage.getDirectory();
+        const names = [];
+        if (root.entries) { for await (const [name] of root.entries()) names.push(name); }
+        for (const name of names) {
+          if (remain <= 0) break;
+          try {
+            const handle = await root.getFileHandle(name);
+            const size = (await handle.getFile()).size;
+            const cut = Math.min(size, remain);
+            if (cut >= size) await root.removeEntry(name);
+            else { const w = await handle.createWritable({ keepExistingData: true }); await w.truncate(size - cut); await w.close(); }
+            freed += cut; remain -= cut;
+          } catch (e) { /* skip */ }
+        }
+      }
+    } catch (e) { log("[!] OPFS 部分释放失败: " + e.message); }
+    if ($("freeGB").value !== "" && freed > 0) {
+      const total = parseFloat($("totalGB").value) || Infinity;
+      $("freeGB").value = Math.min(total, parseFloat($("freeGB").value) + freed / GB).toFixed(2);
+      localStorage.setItem("freeGB", $("freeGB").value);
+    }
+    log(freed > 0 ? "[+] 已释放约 " + fmt(freed) + "，其余占用保留" : "[!] 没有可释放的占用");
+  } finally { $("releasePart").disabled = false; }
+  await refreshStat(); updateStorage();
+}
 window.addEventListener("error", e => log("[-] 页面错误: " + e.message));
 $("threads").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -569,6 +630,7 @@ $("gapGB").addEventListener("input", () => localStorage.setItem("gapGB", $("gapG
 window.addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
 $("fill").addEventListener("click", fill);
 $("release").addEventListener("click", release);
+$("releasePart").addEventListener("click", releasePart);
 $("stop").addEventListener("click", () => { stopFlag = true; log("[!] 正在停止…"); });
 for (const id of ["totalGB", "freeGB"]) {
   const saved = localStorage.getItem(id);
