@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.7</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.8</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -531,6 +531,7 @@ async function releasePart() {
   const wantGB = parseFloat($("releaseGB").value);
   if (isNaN(wantGB) || wantGB <= 0) { log("[!] 先填要释放多少 GB"); return; }
   let remain = wantGB * GB, freed = 0;
+  log("[+] 开始释放约 " + wantGB + " GB…");
   $("releasePart").disabled = true;
   try {
     // IndexedDB: delete chunks until amount reached (8MB granularity)
@@ -542,7 +543,7 @@ async function releasePart() {
           const del = [];
           for (const k of keys) { if (remain <= 0) break; const n = parseInt(String(k).split("-").pop(), 10) || CHUNK; del.push(k); freed += n; remain -= n; }
           if (del.length) await new Promise((res, rej) => { const tx = db.transaction("chunks", "readwrite"); const st = tx.objectStore("chunks"); for (const k of del) st.delete(k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
-          if (del.length) log("[+] IndexedDB 删除 " + del.length + " 块");
+          log("[+] IndexedDB 找到 " + keys.length + " 块，删除 " + del.length + " 块");
         } finally { db.close(); }
       }
     } catch (e) { log("[!] IndexedDB 部分释放失败: " + e.message); }
@@ -568,7 +569,7 @@ async function releasePart() {
             if (cut >= size) await root.removeEntry(name);
             else { const w = await handle.createWritable({ keepExistingData: true }); await w.truncate(size - cut); await w.close(); }
             freed += cut; remain -= cut;
-          } catch (e) { /* skip */ }
+          } catch (e) { log("[!] OPFS 文件 " + name + " 处理失败: " + e.message); }
         }
       }
     } catch (e) { log("[!] OPFS 部分释放失败: " + e.message); }
