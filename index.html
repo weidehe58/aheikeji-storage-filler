@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.5</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.6</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -116,10 +116,12 @@
       <button data-p="leave1">占到只剩1G</button>
     </div>
 
-    <label for="needGB">更新需要 (GB，软件更新里那个数，如 10.46)</label>
-    <input type="number" id="needGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 10.46">
+    <label for="needGB">更新需要 (GB，软件更新里那个数，如 14.68)</label>
+    <input type="number" id="needGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 14.68">
+    <label for="gapGB">缺口 (GB，实测约 5；先下载完更新包再占)</label>
+    <input type="number" id="gapGB" value="5" min="0.5" step="0.5" inputmode="decimal">
     <div class="seg" id="optimizePreset">
-      <button id="leaveNeed">卡优化弹窗：占到只剩「需要-1G」</button>
+      <button id="leaveNeed">卡优化弹窗：占到只剩「需要-缺口」</button>
     </div>
 
     <div class="seg" id="threads">
@@ -542,20 +544,28 @@ $("presets").addEventListener("click", e => {
 $("leaveNeed").addEventListener("click", () => {
   const need = parseFloat($("needGB").value);
   const free = parseFloat($("freeGB").value);
+  let gap = parseFloat($("gapGB").value);
+  if (isNaN(gap) || gap <= 0) gap = 5;
   if (isNaN(need) || need <= 1.5) { log("[!] 先填更新需要多少 GB（软件更新里那个数）"); return; }
   if (isNaN(free)) { log("[!] 先在上方填当前剩余，再用这个预设"); return; }
-  const leave = need - 1;
+  const leave = need - gap;
+  if (leave < 0.5) { log("[!] 缺口太大：需要 " + need.toFixed(2) + "G 减缺口 " + gap.toFixed(1) + "G 后只剩 " + leave.toFixed(2) + "G。把缺口调小再试"); return; }
+  log("[i] 前提：更新包先下载完（软件更新页显示「现在更新/今晚更新」），且手机里有几个大 App 可被暂时移除；没下载完就占，只会显示无法下载");
   if (free <= leave) {
-    if (free > need - 2) log("[+] 当前剩余 " + free.toFixed(2) + " GB，已在优化弹窗区间（比需要少 0.5–2G），不用再占，直接去点软件更新");
-    else log("[!] 当前剩余 " + free.toFixed(2) + " GB，比需要少超过 2G，太满了不会弹优化。先释放/删东西，把剩余回到约 " + leave.toFixed(2) + " GB");
+    const actualGap = need - free;
+    if (actualGap <= gap + 2) log("[+] 当前剩余 " + free.toFixed(2) + " GB，缺口约 " + actualGap.toFixed(2) + "G，已在实测区间（约 5G）附近，不用再占，直接去点软件更新输密码");
+    else log("[!] 当前剩余 " + free.toFixed(2) + " GB，缺口约 " + actualGap.toFixed(2) + "G，太满了可能只给管理储存空间。先释放/删东西，把剩余回到约 " + leave.toFixed(2) + " GB");
     return;
   }
   $("target").value = (free - leave).toFixed(2);
-  log("[+] 目标: 写入 " + $("target").value + " GB，占到只剩约 " + leave.toFixed(2) + " GB（比更新需要少 1G，卡优化弹窗）");
+  log("[+] 目标: 写入 " + $("target").value + " GB，占到只剩约 " + leave.toFixed(2) + " GB（比更新需要少 " + gap.toFixed(1) + "G，卡优化弹窗；2026-12-17 实测需要14.68G、剩余9G多出云朵）");
 });
 const savedNeed = localStorage.getItem("needGB");
 if (savedNeed !== null) $("needGB").value = savedNeed;
 $("needGB").addEventListener("input", () => localStorage.setItem("needGB", $("needGB").value));
+const savedGap = localStorage.getItem("gapGB");
+if (savedGap !== null) $("gapGB").value = savedGap;
+$("gapGB").addEventListener("input", () => localStorage.setItem("gapGB", $("gapGB").value));
 window.addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
 $("fill").addEventListener("click", fill);
 $("release").addEventListener("click", release);
