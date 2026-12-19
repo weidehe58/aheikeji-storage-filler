@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.2</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.3</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -270,7 +270,7 @@ async function idbWriter(id, targetBytes, db) {
   // IndexedDB Blob storage: the route other filler pages use, and the one
   // that still writes on supervised devices where OPFS writable streams
   // are missing. Same origin quota, releasable by deleting the database.
-  const IDB_CHUNK = 64 * 1024 * 1024;
+  const IDB_CHUNK = 32 * 1024 * 1024;
   const buf = new Uint8Array(IDB_CHUNK);
   for (let off = 0; off < IDB_CHUNK; off += 65536)
     crypto.getRandomValues(buf.subarray(off, off + 65536));
@@ -302,7 +302,7 @@ async function idbWriter(id, targetBytes, db) {
       writtenTotal += n;
     })();
     pending.push(job);
-    if (pending.length >= 4) await pending.shift();
+    if (pending.length >= 2) await pending.shift();
     round++;
   }
   await Promise.all(pending);
@@ -451,12 +451,12 @@ async function fill() {
       // writers only queue 8 MB blobs in memory (crash risk on smaller
       // supervised devices, and up to ~256 MB still lands after Stop).
       // Cap real concurrency; throughput is bound by the store, not writers.
-      const idbThreads = Math.min(Math.max(threads, 16), 16);
+      const idbThreads = Math.min(Math.max(threads, 8), 8);
       if (idbThreads !== threads) log("[+] IndexedDB 实际并发 " + idbThreads + "（同库事务串行，多开只堆内存）");
       const dbs = [];
       try {
         for (const nm of IDB_NAMES) dbs.push(await openIDB(nm));
-        log("[+] IndexedDB 多库并行 " + dbs.length + " 库，64MB 大块写入");
+        log("[+] IndexedDB 多库并行 " + dbs.length + " 库，32MB 大块写入");
         for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, dbs[i % dbs.length]));
         const results = await Promise.allSettled(jobs);
         for (const r of results) {
