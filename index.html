@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.8</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.9</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -95,7 +95,7 @@
         <input type="number" id="totalGB" value="128" min="1" step="1" inputmode="decimal">
       </div>
       <div>
-        <label for="freeGB">当前剩余 (GB)</label>
+        <label for="freeGB">当前剩余 (GB，手动填，网页读不到真实剩余)</label>
         <input type="number" id="freeGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 39.24">
       </div>
     </div>
@@ -116,10 +116,15 @@
       <button data-p="leave1">占到只剩1G</button>
     </div>
 
-    <label for="needGB">更新需要 (GB，软件更新里那个数，如 14.68)</label>
+    <label for="needGB">更新需要 (GB，包下好后弹窗那个数，如 14.68；没下好时的 20.87 别填)</label>
     <input type="number" id="needGB" value="" min="0" step="0.01" inputmode="decimal" placeholder="如 14.68">
+    <div class="seg" id="pkgSeg">
+      <button id="pkgDone" type="button">更新包已下载完（显示现在更新/今晚更新）</button>
+    </div>
     <label for="gapGB">缺口 (GB，实测约 5；先下载完更新包再占)</label>
     <input type="number" id="gapGB" value="5" min="0.5" step="0.5" inputmode="decimal">
+    <label for="poolGB">可移除大 App 总大小 (GB，储存空间里几个大游戏加起来；没大 App 怎么卡都只会无法下载)</label>
+    <input type="number" id="poolGB" value="" min="0" step="0.1" inputmode="decimal" placeholder="如 12">
     <div class="seg" id="optimizePreset">
       <button id="leaveNeed">卡优化弹窗：占到只剩「需要-缺口」</button>
     </div>
@@ -280,7 +285,18 @@ async function idbWriter(id, targetBytes, db) {
     // Blob snapshots its parts, so no extra full-chunk copy is needed;
     // that copy doubled each writer's memory footprint.
     const data = n === CHUNK ? buf : buf.subarray(0, n);
-    await idbPut(db, Date.now() + "-" + id + "-" + round + "-" + n, new Blob([data]));
+    const key = Date.now() + "-" + id + "-" + round + "-" + n;
+    // Supervised devices abort IDB transactions intermittently once tens of
+    // GB are stored; retry the same chunk instead of killing the writer.
+    for (let attempt = 1; ; attempt++) {
+      try { await idbPut(db, key, new Blob([data])); break; }
+      catch (e) {
+        if (stopFlag || attempt >= 30) throw e;
+        if (attempt === 1 || attempt % 5 === 0)
+          log("[!] IndexedDB 写入被中止，自动重试（第 " + attempt + " 次）");
+        await new Promise(r => setTimeout(r, Math.min(5000, 500 * attempt)));
+      }
+    }
     round++; writtenTotal += n;
   }
 }
@@ -603,13 +619,31 @@ $("presets").addEventListener("click", e => {
   $("target").value = Math.max(0, free - leave).toFixed(2);
   log("[+] 目标: 写入 " + $("target").value + " GB，占到只剩约 " + leave + " GB");
 });
+// Not persisted on purpose: each session must re-confirm the package is
+// downloaded, or last time's "done" would bypass the guard next update.
+let pkgDone = false;
+function paintPkg() { $("pkgDone").classList.toggle("on", pkgDone); }
+$("pkgDone").addEventListener("click", () => {
+  pkgDone = !pkgDone;
+  paintPkg();
+  log(pkgDone ? "[+] 已确认更新包下载完，可以卡优化弹窗" : "[!] 更新包还没下载完，先别占");
+});
+paintPkg();
 $("leaveNeed").addEventListener("click", () => {
+  if (!pkgDone) {
+    log("[!] 先别占：更新包还没下载完。先释放到剩余大于软件更新里那个需要数，让它把包下载完（显示现在更新/今晚更新），下载完需要数会变小（2026-12-17 实测 20.87G→14.68G），按新数填了再卡。没下好就占只会显示无法下载");
+    return;
+  }
   const need = parseFloat($("needGB").value);
   const free = parseFloat($("freeGB").value);
   let gap = parseFloat($("gapGB").value);
   if (isNaN(gap) || gap <= 0) gap = 5;
   if (isNaN(need) || need <= 1.5) { log("[!] 先填更新需要多少 GB（软件更新里那个数）"); return; }
   if (isNaN(free)) { log("[!] 先在上方填当前剩余，再用这个预设"); return; }
+  const pool = parseFloat($("poolGB").value);
+  if (isNaN(pool)) { log("[!] 先填可移除大 App 总大小：去储存空间把几个大游戏的大小加起来。桌面没大 App、缺口补不上时，怎么卡都只会显示无法下载，不会出优化弹窗"); return; }
+  if (pool < gap) { log("[!] 先别占：大 App 池子只有 " + pool.toFixed(1) + "G，补不上 " + gap.toFixed(1) + "G 缺口，卡了也只会无法下载。先装大游戏把池子凑到至少 " + gap.toFixed(1) + "G、最好 " + (gap + 2).toFixed(1) + "G 以上再卡"); return; }
+  if (pool < gap + 2) log("[i] 大 App 池子 " + pool.toFixed(1) + "G 刚够补 " + gap.toFixed(1) + "G 缺口，有条件再装一个大游戏更稳");
   const leave = need - gap;
   if (leave < 0.5) { log("[!] 缺口太大：需要 " + need.toFixed(2) + "G 减缺口 " + gap.toFixed(1) + "G 后只剩 " + leave.toFixed(2) + "G。把缺口调小再试"); return; }
   log("[i] 前提：更新包先下载完（软件更新页显示「现在更新/今晚更新」），且手机里有几个大 App 可被暂时移除；没下载完就占，只会显示无法下载");
@@ -628,6 +662,9 @@ $("needGB").addEventListener("input", () => localStorage.setItem("needGB", $("ne
 const savedGap = localStorage.getItem("gapGB");
 if (savedGap !== null) $("gapGB").value = savedGap;
 $("gapGB").addEventListener("input", () => localStorage.setItem("gapGB", $("gapGB").value));
+const savedPool = localStorage.getItem("poolGB");
+if (savedPool !== null) $("poolGB").value = savedPool;
+$("poolGB").addEventListener("input", () => localStorage.setItem("poolGB", $("poolGB").value));
 window.addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
 $("fill").addEventListener("click", fill);
 $("release").addEventListener("click", release);
