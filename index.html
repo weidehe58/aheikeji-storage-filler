@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v4.9</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.0</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -251,9 +251,10 @@ function mutate(buf, round) {
   }
   buf[0] = round & 0xff; buf[1] = (round >> 8) & 0xff; buf[2] = (round >> 16) & 0xff;
 }
-function openIDB() {
+const IDB_NAMES = ["ahei-fill-idb", "ahei-fill-idb-1", "ahei-fill-idb-2", "ahei-fill-idb-3"];
+function openIDB(name) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open("ahei-fill-idb", 1);
+    const req = indexedDB.open(name || IDB_NAMES[0], 1);
     req.onupgradeneeded = () => req.result.createObjectStore("chunks");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -261,7 +262,9 @@ function openIDB() {
 }
 function idbPut(db, key, blob) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("chunks", "readwrite");
+    let tx;
+    try { tx = db.transaction("chunks", "readwrite", { durability: "relaxed" }); }
+    catch (e) { tx = db.transaction("chunks", "readwrite"); }
     tx.objectStore("chunks").put(blob, key);
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
@@ -272,19 +275,22 @@ async function idbWriter(id, targetBytes, db) {
   // IndexedDB Blob storage: the route other filler pages use, and the one
   // that still writes on supervised devices where OPFS writable streams
   // are missing. Same origin quota, releasable by deleting the database.
-  const buf = makeBuffer();
+  const IDB_CHUNK = 32 * 1024 * 1024;
+  const buf = new Uint8Array(IDB_CHUNK);
+  for (let off = 0; off < IDB_CHUNK; off += 65536)
+    crypto.getRandomValues(buf.subarray(off, off + 65536));
   let round = 0;
   while (!stopFlag) {
-    let n = CHUNK;
+    let n = IDB_CHUNK;
     if (targetBytes > 0) {
-      n = Math.min(CHUNK, targetBytes - reservedTotal);
+      n = Math.min(IDB_CHUNK, targetBytes - reservedTotal);
       if (n <= 0) break;
       reservedTotal += n;
     }
-    mutate(buf, round);
+    buf[0] = round & 0xff; buf[1] = (round >> 8) & 0xff; buf[2] = id & 0xff;
     // Blob snapshots its parts, so no extra full-chunk copy is needed;
     // that copy doubled each writer's memory footprint.
-    const data = n === CHUNK ? buf : buf.subarray(0, n);
+    const data = n === buf.length ? buf : buf.subarray(0, n);
     const key = Date.now() + "-" + id + "-" + round + "-" + n;
     // Supervised devices abort IDB transactions intermittently once tens of
     // GB are stored; retry the same chunk instead of killing the writer.
@@ -301,21 +307,24 @@ async function idbWriter(id, targetBytes, db) {
   }
 }
 async function idbStats() {
-  const db = await openIDB();
-  try {
-    const keys = await new Promise((resolve, reject) => {
-      const req = db.transaction("chunks").objectStore("chunks").getAllKeys();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    let bytes = 0;
-    for (const k of keys) bytes += parseInt(String(k).split("-").pop(), 10) || 0;
-    return { count: keys.length, bytes };
-  } finally { db.close(); }
+  let count = 0, bytes = 0;
+  for (const name of IDB_NAMES) {
+    const db = await openIDB(name);
+    try {
+      const keys = await new Promise((resolve, reject) => {
+        const req = db.transaction("chunks").objectStore("chunks").getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      count += keys.length;
+      for (const k of keys) bytes += parseInt(String(k).split("-").pop(), 10) || 0;
+    } finally { db.close(); }
+  }
+  return { count, bytes };
 }
 function idbClear() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.deleteDatabase("ahei-fill-idb");
+    const req = indexedDB.deleteDatabase(IDB_NAMES[0]);
     req.onsuccess = resolve;
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error("IndexedDB 删除被占用，关掉其他本站标签页再试"));
@@ -443,14 +452,16 @@ async function fill() {
       // Cap real concurrency; throughput is bound by the store, not writers.
       const idbThreads = Math.min(threads, 8);
       if (idbThreads !== threads) log("[+] IndexedDB 实际并发 " + idbThreads + "（同库事务串行，多开只堆内存）");
-      const db = await openIDB();
+      const dbs = [];
       try {
-        for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, db));
+        for (const nm of IDB_NAMES) dbs.push(await openIDB(nm));
+        log("[+] IndexedDB 多库并行 " + dbs.length + " 库，32MB 大块写入");
+        for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, dbs[i % dbs.length]));
         const results = await Promise.allSettled(jobs);
         for (const r of results) {
           if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
         }
-      } finally { db.close(); }
+      } finally { for (const d of dbs) d.close(); }
     } else {
       const root = hasOPFS ? await navigator.storage.getDirectory() : null;
       if (!root) log("[+] 此浏览器无 OPFS，改用 Cache Storage 备用写入（同一配额，一键释放可清）");
@@ -511,7 +522,7 @@ async function release() {
       if (window.indexedDB) {
         const s = await idbStats();
         if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
-        await idbClear();
+        for (const nm of IDB_NAMES) await new Promise((res, rej) => { const r = indexedDB.deleteDatabase(nm); r.onsuccess = res; r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("IndexedDB 删除被占用")); });
       }
     } catch (e) { log("[-] IndexedDB 清理失败: " + e.message); }
     try {
@@ -553,7 +564,9 @@ async function releasePart() {
     // IndexedDB: delete chunks until amount reached (8MB granularity)
     try {
       if (window.indexedDB && remain > 0) {
-        const db = await openIDB();
+        for (const nm of IDB_NAMES) {
+        if (remain <= 0) break;
+        const db = await openIDB(nm);
         try {
           const keys = await new Promise((res, rej) => { const r = db.transaction("chunks").objectStore("chunks").getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
           const del = [];
@@ -561,6 +574,7 @@ async function releasePart() {
           if (del.length) await new Promise((res, rej) => { const tx = db.transaction("chunks", "readwrite"); const st = tx.objectStore("chunks"); for (const k of del) st.delete(k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
           log("[+] IndexedDB 找到 " + keys.length + " 块，删除 " + del.length + " 块");
         } finally { db.close(); }
+        }
       }
     } catch (e) { log("[!] IndexedDB 部分释放失败: " + e.message); }
     // Cache Storage
