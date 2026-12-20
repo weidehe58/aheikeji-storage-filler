@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.4</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.5</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -247,6 +247,15 @@ function mutate(buf, round) {
   buf[0] = round & 0xff; buf[1] = (round >> 8) & 0xff; buf[2] = (round >> 16) & 0xff;
 }
 const IDB_NAMES = ["ahei-fill-idb", "ahei-fill-idb-1", "ahei-fill-idb-2", "ahei-fill-idb-3", "ahei-fill-idb-4", "ahei-fill-idb-5", "ahei-fill-idb-6", "ahei-fill-idb-7"];
+function allIDBNames() {
+  let extra = [];
+  try { extra = JSON.parse(localStorage.getItem("idbNames") || "[]"); } catch (e) {}
+  return [...new Set([...IDB_NAMES, ...extra])];
+}
+function registerIDBName(name) {
+  const all = allIDBNames();
+  if (!all.includes(name)) { all.push(name); try { localStorage.setItem("idbNames", JSON.stringify(all)); } catch (e) {} }
+}
 function openIDB(name) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name || IDB_NAMES[0], 1);
@@ -275,7 +284,7 @@ async function idbWriter(id, targetBytes, dbName) {
   const buf = new Uint8Array(IDB_CHUNK);
   for (let off = 0; off < IDB_CHUNK; off += 65536)
     crypto.getRandomValues(buf.subarray(off, off + 65536));
-  let round = 0;
+  let round = 0, gen = 0, sinceRotate = 0;
   const pending = [];
   while (!stopFlag) {
     let n = IDB_CHUNK;
@@ -308,13 +317,23 @@ async function idbWriter(id, targetBytes, dbName) {
     })();
     pending.push(job);
     if (pending.length >= 2) await pending.shift();
-    round++;
+    round++; sinceRotate += n;
+    if (sinceRotate >= 2 * 1024 * 1024 * 1024) {
+      await Promise.all(pending); pending.length = 0;
+      try { db.close(); } catch (e) {}
+      gen++;
+      dbName = "ahei-fill-g" + Date.now() + "-" + id + "-" + gen;
+      registerIDBName(dbName);
+      db = await openIDB(dbName);
+      sinceRotate = 0;
+      log("[+] 换新库继续写（旧库太大变慢）");
+    }
   }
   await Promise.all(pending);
 }
 async function idbStats() {
   let count = 0, bytes = 0;
-  for (const name of IDB_NAMES) {
+  for (const name of allIDBNames()) {
     const db = await openIDB(name);
     try {
       const keys = await new Promise((resolve, reject) => {
@@ -462,7 +481,7 @@ async function fill() {
       try {
         for (const nm of IDB_NAMES) dbs.push(await openIDB(nm));
         log("[+] IndexedDB 多库并行 " + dbs.length + " 库，32MB 大块写入");
-        for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, IDB_NAMES[i % IDB_NAMES.length]));
+        for (let i = 0; i < idbThreads; i++) { const nm = "ahei-fill-g" + Date.now() + "-" + i + "-0"; registerIDBName(nm); jobs.push(idbWriter(i, targetBytes, nm)); }
         const results = await Promise.allSettled(jobs);
         for (const r of results) {
           if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
@@ -528,7 +547,7 @@ async function release() {
       if (window.indexedDB) {
         const s = await idbStats();
         if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
-        for (const nm of IDB_NAMES) await new Promise((res, rej) => { const r = indexedDB.deleteDatabase(nm); r.onsuccess = res; r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("IndexedDB 删除被占用")); });
+        for (const nm of allIDBNames()) await new Promise((res, rej) => { const r = indexedDB.deleteDatabase(nm); r.onsuccess = res; r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("IndexedDB 删除被占用")); });
       }
     } catch (e) { log("[-] IndexedDB 清理失败: " + e.message); }
     try {
@@ -570,7 +589,7 @@ async function releasePart() {
     // IndexedDB: delete chunks until amount reached (8MB granularity)
     try {
       if (window.indexedDB && remain > 0) {
-        for (const nm of IDB_NAMES) {
+        for (const nm of allIDBNames()) {
         if (remain <= 0) break;
         const db = await openIDB(nm);
         try {
