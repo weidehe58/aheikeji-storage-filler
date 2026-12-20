@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.7</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.8</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -475,7 +475,7 @@ async function fill() {
       // writers only queue 8 MB blobs in memory (crash risk on smaller
       // supervised devices, and up to ~256 MB still lands after Stop).
       // Cap real concurrency; throughput is bound by the store, not writers.
-      const idbThreads = Math.min(Math.max(threads, 8), 8);
+      const idbThreads = Math.min(Math.max(threads, 12), 12);
       if (idbThreads !== threads) log("[+] IndexedDB 实际并发 " + idbThreads + "（同库事务串行，多开只堆内存）");
       const dbs = [];
       try {
