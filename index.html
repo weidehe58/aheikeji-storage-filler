@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.8</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.9</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -547,7 +547,23 @@ async function release() {
       if (window.indexedDB) {
         const s = await idbStats();
         if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
-        for (const nm of allIDBNames()) await new Promise((res, rej) => { const r = indexedDB.deleteDatabase(nm); r.onsuccess = res; r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("IndexedDB 删除被占用")); });
+        let names = allIDBNames();
+        try {
+          if (indexedDB.databases) {
+            const listed = (await indexedDB.databases()).map(d => d.name).filter(x => x && x.startsWith("ahei-fill"));
+            names = [...new Set([...names, ...listed])];
+          }
+        } catch (e) {}
+        let done = 0, failed = [];
+        for (const nm of names) {
+          try {
+            await new Promise((res, rej) => { const r = indexedDB.deleteDatabase(nm); r.onsuccess = res; r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("被占用")); });
+            done++;
+          } catch (e) { failed.push(nm); }
+          if (done % 10 === 0) log("[+] 已删 " + done + "/" + names.length + " 个库");
+        }
+        log("[+] IndexedDB 删除完成 " + done + "/" + names.length + " 个库" + (failed.length ? "，失败 " + failed.length + " 个（关掉其他本站标签页再释放）" : ""));
+        try { localStorage.setItem("idbNames", JSON.stringify(failed)); } catch (e) {}
       }
     } catch (e) { log("[-] IndexedDB 清理失败: " + e.message); }
     try {
