@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.5</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.6</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -298,10 +298,10 @@ async function idbWriter(id, targetBytes, dbName) {
     // that copy doubled each writer's memory footprint.
     const data = n === buf.length ? buf : buf.subarray(0, n);
     const key = Date.now() + "-" + id + "-" + round + "-" + n;
-    const snapshot = data.slice();
+    const blob = new Blob([data]);
     const job = (async () => {
       for (let attempt = 1; ; attempt++) {
-        try { await idbPut(db, key, new Blob([snapshot])); break; }
+        try { await idbPut(db, key, blob); break; }
         catch (e) {
           if (stopFlag || attempt >= 30) throw e;
           if (/closing|closed/i.test(String(e && e.message || e))) {
