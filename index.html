@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.3</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.4</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -266,7 +266,8 @@ function idbPut(db, key, blob) {
     tx.onabort = () => reject(tx.error || new Error("IndexedDB 写入中止"));
   });
 }
-async function idbWriter(id, targetBytes, db) {
+async function idbWriter(id, targetBytes, dbName) {
+  let db = await openIDB(dbName);
   // IndexedDB Blob storage: the route other filler pages use, and the one
   // that still writes on supervised devices where OPFS writable streams
   // are missing. Same origin quota, releasable by deleting the database.
@@ -294,6 +295,10 @@ async function idbWriter(id, targetBytes, db) {
         try { await idbPut(db, key, new Blob([snapshot])); break; }
         catch (e) {
           if (stopFlag || attempt >= 30) throw e;
+          if (/closing|closed/i.test(String(e && e.message || e))) {
+            try { db.close(); } catch (_) {}
+            db = await openIDB(dbName);
+          }
           if (attempt === 1 || attempt % 5 === 0)
             log("[!] IndexedDB 写入被中止，自动重试（第 " + attempt + " 次）");
           await new Promise(r => setTimeout(r, Math.min(5000, 500 * attempt)));
@@ -422,7 +427,7 @@ async function fill() {
     const tGB = parseFloat($("target").value) || 0;
     if (tGB > 0 && smooth > 0) {
       const left = tGB * GB - writtenTotal;
-      if (left > 0) txt += "，约剩 " + Math.ceil(left / smooth) + " 秒";
+      if (left > 0 && smooth > 1024) txt += "，约剩 " + Math.ceil(left / smooth) + " 秒";
     }
     $("speed").textContent = txt;
     updateStorage();
@@ -457,7 +462,7 @@ async function fill() {
       try {
         for (const nm of IDB_NAMES) dbs.push(await openIDB(nm));
         log("[+] IndexedDB 多库并行 " + dbs.length + " 库，32MB 大块写入");
-        for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, dbs[i % dbs.length]));
+        for (let i = 0; i < idbThreads; i++) jobs.push(idbWriter(i, targetBytes, IDB_NAMES[i % IDB_NAMES.length]));
         const results = await Promise.allSettled(jobs);
         for (const r of results) {
           if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
