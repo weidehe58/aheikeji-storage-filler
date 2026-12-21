@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.9</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.10</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -155,7 +155,7 @@
 <script>
 "use strict";
 // Password gate: hash only, change by replacing the hash below.
-const GATE_HASH = "c8206bdbdb7666ed3d86532bb7700f5b1574fa0e71794d4e15eb497d833bfbd7";
+const GATE_HASH = "70425373a1836d6d0390dc6fef838a468717fba7776d66065a5043488f9f041b";
 async function sha256hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
