@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.10</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.11</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -155,12 +155,21 @@
 <script>
 "use strict";
 // Password gate: hash only, change by replacing the hash below.
-const GATE_HASH = "70425373a1836d6d0390dc6fef838a468717fba7776d66065a5043488f9f041b";
+let GATE_HASH = "";
 async function sha256hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
+async function loadGate() {
+  try {
+    const r = await fetch("https://raw.githubusercontent.com/weidehe58/aheikeji-storage-filler/main/config.json?t=" + Date.now(), {cache:"no-store"});
+    const d = await r.json();
+    if (d && d.gateHash) GATE_HASH = d.gateHash;
+  } catch (e) {}
+}
+loadGate();
 async function tryUnlock() {
+  if (!GATE_HASH) await loadGate();
   const v = document.getElementById("gateInput").value;
   if (await sha256hex(v) === GATE_HASH) {
     sessionStorage.setItem("ahei-unlocked", "1");
@@ -174,6 +183,28 @@ async function tryUnlock() {
 document.getElementById("gateBtn").addEventListener("click", tryUnlock);
 document.getElementById("gateInput").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
 if (sessionStorage.getItem("ahei-unlocked") === "1") document.body.classList.remove("locked");
+if (new URLSearchParams(location.search).has("admin")) {
+  document.body.classList.remove("locked");
+  document.body.innerHTML = '<div style="max-width:420px;margin:40px auto;font-family:sans-serif;padding:20px"><h2>改授权密码</h2><p>GitHub Token（只存本机浏览器）</p><input id="tok" type="password" style="width:100%;height:44px"><p>新密码</p><input id="np" style="width:100%;height:44px"><button id="save" style="width:100%;height:48px;margin-top:16px">保存</button><p id="msg"></p></div>';
+  const tok = document.getElementById("tok");
+  tok.value = localStorage.getItem("ghTok") || "";
+  document.getElementById("save").onclick = async () => {
+    const msg = document.getElementById("msg");
+    try {
+      localStorage.setItem("ghTok", tok.value.trim());
+      const hash = await sha256hex(document.getElementById("np").value);
+      const api = "https://api.github.com/repos/weidehe58/aheikeji-storage-filler/contents/config.json";
+      const head = {Authorization: "Bearer " + tok.value.trim(), Accept: "application/vnd.github+json"};
+      let sha;
+      const g = await fetch(api, {headers: head});
+      if (g.ok) sha = (await g.json()).sha;
+      const body = {message: "update gate password", content: btoa(JSON.stringify({gateHash: hash})), branch: "main"};
+      if (sha) body.sha = sha;
+      const r = await fetch(api, {method: "PUT", headers: head, body: JSON.stringify(body)});
+      msg.textContent = r.ok ? "已保存，约1分钟后新密码生效" : "失败：" + r.status;
+    } catch (e) { msg.textContent = "失败：" + e.message; }
+  };
+}
 </script>
 <script>
 "use strict";
