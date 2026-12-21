@@ -81,7 +81,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.11</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.12</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -191,10 +191,10 @@ if (new URLSearchParams(location.search).has("admin")) {
   document.getElementById("save").onclick = async () => {
     const msg = document.getElementById("msg");
     try {
-      localStorage.setItem("ghTok", tok.value.trim());
+      tok.value = tok.value.replace(/\s+/g, ""); localStorage.setItem("ghTok", tok.value);
       const hash = await sha256hex(document.getElementById("np").value);
       const api = "https://api.github.com/repos/weidehe58/aheikeji-storage-filler/contents/config.json";
-      const head = {Authorization: "Bearer " + tok.value.trim(), Accept: "application/vnd.github+json"};
+      const head = {Authorization: "Bearer " + tok.value, Accept: "application/vnd.github+json"};
       let sha;
       const g = await fetch(api, {headers: head});
       if (g.ok) sha = (await g.json()).sha;
