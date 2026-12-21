@@ -85,7 +85,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.16</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.17</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -702,6 +702,7 @@ $("engine").addEventListener("click", e => {
 });
 $("presets").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
+  for (const x of $("presets").children) x.classList.toggle("on", x === b);
   if (b.dataset.p === "max") { $("target").value = 0; log("[+] 目标: 写到浏览器上限"); return; }
   const leave = b.dataset.p === "leave05" ? 0.5 : 1;
   const free = parseFloat($("freeGB").value);
