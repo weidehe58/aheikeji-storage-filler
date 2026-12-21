@@ -22,9 +22,9 @@
   .stat { text-align:center; color:#333; font-size:15px; margin:6px 0; }
   .bar { height:8px; background:#e5e5ea; border-radius:4px; overflow:hidden; margin:12px 0; }
   .bar > div { height:100%; width:0%; background:#007aff; transition:width .3s; }
-  .seg { display:flex; background:#e5e5ea; border-radius:10px; padding:3px; margin:12px 0; }
-  .seg button { flex:1; border:0; background:transparent; padding:9px 0; font-size:15px; border-radius:8px; color:#111; }
-  .seg button.on { background:#fff; font-weight:600; box-shadow:0 1px 4px rgba(0,0,0,.15); }
+  .seg { display:flex; gap:10px; margin:12px 0; }
+  .seg button { flex:1; border:2px solid transparent; background:#f0f0f3; padding:14px 0; font-size:16px; border-radius:16px; color:#111; }
+  .seg button.on { background:#e0f7f1; border-color:#14b8a6; color:#0d7a5c; font-weight:700; }
   .row { display:flex; gap:12px; }
   .row button { flex:1; }
   button.big { border:0; border-radius:12px; padding:15px 0; font-size:16px; font-weight:600; color:#fff; background:#007aff; }
@@ -68,6 +68,10 @@
   #gateErr { color:#ff3b30; font-size:14px; min-height:20px; margin-top:12px; }
   @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
   .shake { animation:shake .3s; }
+  .seg button.optimize-btn { background:linear-gradient(90deg,#0f9d76,#14b8a6); color:#fff; border:0; border-radius:18px; padding:18px 0; font-size:17px; font-weight:700; }
+  #threads { background:#f0f0f3; border-radius:18px; padding:5px; gap:0; }
+  #threads button { background:transparent; border:0; border-radius:14px; padding:14px 0; }
+  #threads button.on { background:linear-gradient(90deg,#0f9d76,#14b8a6); color:#fff; }
 </style>
 </head>
 <body class="locked">
@@ -81,7 +85,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.14</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.15</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -121,7 +125,7 @@
     <label for="gapGB">缺口 (GB，实测约 5；先下载完更新包再占)</label>
     <input type="number" id="gapGB" value="5" min="0.5" step="0.5" inputmode="decimal">
     <div class="seg" id="optimizePreset">
-      <button id="leaveNeed">卡优化弹窗：占到只剩「需要-缺口」</button>
+      <button id="leaveNeed" class="optimize-btn">⚡ 卡优化弹窗：占到只剩「需要-缺口」</button>
     </div>
 
     <div class="seg" id="threads">
