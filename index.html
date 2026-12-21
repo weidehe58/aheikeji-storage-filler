@@ -72,8 +72,8 @@
   #threads { background:#f0f0f3; border-radius:18px; padding:5px; gap:0; }
   #threads button { background:transparent; border:0; border-radius:14px; padding:14px 0; }
   #threads button.on { background:linear-gradient(90deg,#0f9d76,#14b8a6); color:#fff; }
-  #written { background:#f0f0f3; border-radius:14px; padding:16px 10px; margin:10px 0; font-weight:800; font-size:22px; }
-  #speed, #stat { background:#f0f0f3; border-radius:14px; padding:14px 10px; margin:10px 0; font-weight:600; }
+  .statrow { display:flex; gap:10px; margin:10px 0; }
+  .statrow .stat { flex:1; background:#f0f0f3; border-radius:14px; padding:14px 6px; margin:0; font-weight:600; font-size:13px; }
 </style>
 </head>
 <body class="locked">
@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.18</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.19</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -109,10 +109,12 @@
 
   <div class="card">
     <h2>💾 存储占用控制</h2>
-    <div class="stat" id="stat">正在读取浏览器配额…</div>
     <div class="bar"><div id="barfill"></div></div>
-    <div class="stat" id="written">本次已写入: 0 MB</div>
-    <div class="stat" id="speed"></div>
+    <div class="statrow">
+      <div class="stat" id="written">本次已写入: 0 MB</div>
+      <div class="stat" id="speed">速度: —</div>
+      <div class="stat" id="stat">正在读取浏览器配额…</div>
+    </div>
 
     <label for="target">目标占用 (GB，0 = 写到浏览器上限为止)</label>
     <input type="number" id="target" value="0" min="0" step="0.1" inputmode="decimal">
