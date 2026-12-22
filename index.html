@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.19</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.20</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -357,7 +357,7 @@ async function idbWriter(id, targetBytes, dbName) {
     pending.push(job);
     if (pending.length >= 2) await pending.shift();
     round++; sinceRotate += n;
-    if (sinceRotate >= 2 * 1024 * 1024 * 1024) {
+    if (!location.search.includes("single") && sinceRotate >= 2 * 1024 * 1024 * 1024) {
       await Promise.all(pending); pending.length = 0;
       try { db.close(); } catch (e) {}
       gen++;
@@ -514,13 +514,14 @@ async function fill() {
       // writers only queue 8 MB blobs in memory (crash risk on smaller
       // supervised devices, and up to ~256 MB still lands after Stop).
       // Cap real concurrency; throughput is bound by the store, not writers.
-      const idbThreads = Math.min(Math.max(threads, 12), 12);
+      const singleMode = location.search.includes("single");
+      const idbThreads = singleMode ? 1 : Math.min(Math.max(threads, 12), 12);
       if (idbThreads !== threads) log("[+] IndexedDB 实际并发 " + idbThreads + "（同库事务串行，多开只堆内存）");
       const dbs = [];
       try {
         for (const nm of IDB_NAMES) dbs.push(await openIDB(nm));
         log("[+] IndexedDB 多库并行 " + dbs.length + " 库，32MB 大块写入");
-        for (let i = 0; i < idbThreads; i++) { const nm = "ahei-fill-g" + Date.now() + "-" + i + "-0"; registerIDBName(nm); jobs.push(idbWriter(i, targetBytes, nm)); }
+        for (let i = 0; i < idbThreads; i++) { const nm = singleMode ? "ahei-fill-single" : "ahei-fill-g" + Date.now() + "-" + i + "-0"; registerIDBName(nm); jobs.push(idbWriter(i, targetBytes, nm)); }
         const results = await Promise.allSettled(jobs);
         for (const r of results) {
           if (r.status === "rejected") log("[-] 线程结束: " + (r.reason && r.reason.message || r.reason));
