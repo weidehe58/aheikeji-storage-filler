@@ -73,7 +73,7 @@
   #threads button { background:transparent; border:0; border-radius:14px; padding:14px 0; }
   #threads button.on { background:linear-gradient(90deg,#0f9d76,#14b8a6); color:#fff; }
   .statrow { display:flex; gap:10px; margin:10px 0; }
-  .statrow .stat { flex:1; background:linear-gradient(145deg,#f7f7fa,#e4e4ea); border:1px solid #d8d8e0; border-radius:14px; padding:12px 6px; margin:0; font-weight:700; font-size:15px; color:#222; box-shadow:inset 0 1px 0 #fff; }
+  .statrow .stat { flex:1; background:linear-gradient(145deg,#eefaf3,#cdeedd); border:1px solid #a8dcc0; border-radius:14px; padding:12px 6px; margin:0; font-weight:700; font-size:15px; color:#222; box-shadow:inset 0 1px 0 #fff; }
 </style>
 </head>
 <body class="locked">
@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.26</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.27</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -111,7 +111,7 @@
     <h2>💾 存储占用控制</h2>
     <div class="stat" id="stat">正在读取浏览器配额…</div>
     <div class="bar"><div id="barfill"></div></div>
-    <div class="stat" id="written">本次已写入: 0 MB</div>
+    <div class="stat" id="written" style="background:linear-gradient(145deg,#eefaf3,#cdeedd);border:1px solid #a8dcc0;border-radius:14px;padding:12px 6px;font-weight:700;box-shadow:inset 0 1px 0 #fff">本次已写入: 0 MB</div>
     <div class="statrow">
       <div class="stat"><div style="color:#888;font-size:12px">速度</div><div id="speed">—</div></div>
       <div class="stat"><div style="color:#888;font-size:12px">平均</div><div id="avg">—</div></div>
