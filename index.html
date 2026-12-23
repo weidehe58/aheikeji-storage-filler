@@ -90,7 +90,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.30</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.31</span></h1>
 
   <div id="hsTip" style="display:none;background:#fff3cd;border:1px solid #e6c87a;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px">⚠️ 请先添加到主屏幕，再从图标打开，否则占的内存会被系统清掉</div>
   <div class="storage-card">
@@ -347,7 +347,7 @@ function openIDB(name) {
 function idbPut(db, key, blob) {
   return new Promise((resolve, reject) => {
     let tx;
-    try { tx = db.transaction("chunks", "readwrite", { durability: "relaxed" }); }
+    try { tx = db.transaction("chunks", "readwrite"); }
     catch (e) { tx = db.transaction("chunks", "readwrite"); }
     tx.objectStore("chunks").put(blob, key);
     tx.oncomplete = resolve;
