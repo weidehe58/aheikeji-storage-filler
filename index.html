@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.20</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.21</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -289,11 +289,11 @@ const IDB_NAMES = ["ahei-fill-idb", "ahei-fill-idb-1", "ahei-fill-idb-2", "ahei-
 function allIDBNames() {
   let extra = [];
   try { extra = JSON.parse(localStorage.getItem("idbNames") || "[]"); } catch (e) {}
+  try { for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k&&k.startsWith("idbName:")) extra.push(k.slice(8));} } catch(e){}
   return [...new Set([...IDB_NAMES, ...extra])];
 }
 function registerIDBName(name) {
-  const all = allIDBNames();
-  if (!all.includes(name)) { all.push(name); try { localStorage.setItem("idbNames", JSON.stringify(all)); } catch (e) {} }
+  try { localStorage.setItem("idbName:"+name, "1"); } catch (e) {}
 }
 function openIDB(name) {
   return new Promise((resolve, reject) => {
@@ -603,7 +603,7 @@ async function release() {
           if (done % 10 === 0) log("[+] 已删 " + done + "/" + names.length + " 个库");
         }
         log("[+] IndexedDB 删除完成 " + done + "/" + names.length + " 个库" + (failed.length ? "，失败 " + failed.length + " 个（关掉其他本站标签页再释放）" : ""));
-        try { localStorage.setItem("idbNames", JSON.stringify(failed)); } catch (e) {}
+        try { localStorage.setItem("idbNames", JSON.stringify(failed)); for(const nm of names){ if(!failed.includes(nm)) localStorage.removeItem("idbName:"+nm); } } catch (e) {}
       }
     } catch (e) { log("[-] IndexedDB 清理失败: " + e.message); }
     try {
