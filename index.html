@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.25</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.26</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -109,14 +109,14 @@
 
   <div class="card">
     <h2>💾 存储占用控制</h2>
+    <div class="stat" id="stat">正在读取浏览器配额…</div>
+    <div class="bar"><div id="barfill"></div></div>
     <div class="stat" id="written">本次已写入: 0 MB</div>
     <div class="statrow">
       <div class="stat"><div style="color:#888;font-size:12px">速度</div><div id="speed">—</div></div>
       <div class="stat"><div style="color:#888;font-size:12px">平均</div><div id="avg">—</div></div>
       <div class="stat"><div style="color:#888;font-size:12px">约剩</div><div id="eta">—</div></div>
     </div>
-    <div class="stat" id="stat">正在读取浏览器配额…</div>
-    <div class="bar"><div id="barfill"></div></div>
 
     <label for="target">目标占用 (GB，0 = 写到浏览器上限为止)</label>
     <input type="number" id="target" value="0" min="0" step="0.1" inputmode="decimal">
