@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.21</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.22</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -294,6 +294,41 @@ function allIDBNames() {
 }
 function registerIDBName(name) {
   try { localStorage.setItem("idbName:"+name, "1"); } catch (e) {}
+  metaPutName(name);
+}
+// Registry backup in a fixed-name IndexedDB. On 2026-12-23 a 167GB fill on
+// ahei-fill.onrender.com released 8/8 empty legacy DBs and 0 bytes: the
+// localStorage registry was completely empty at release time and
+// indexedDB.databases() listed none of the rotated DBs, so the filler DBs
+// (timestamp-named) were unreachable. IndexedDB itself survived, so keep a
+// second registry there under a name release can always find.
+const META_DB = "ahei-fill-meta";
+function metaPutName(name) {
+  (async () => {
+    const db = await openIDB(META_DB);
+    try {
+      await new Promise((res, rej) => {
+        const tx = db.transaction("chunks", "readwrite");
+        tx.objectStore("chunks").put(1, name);
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      });
+    } finally { db.close(); }
+  })().catch(() => {});
+}
+async function metaIDBNames() {
+  try {
+    const db = await openIDB(META_DB);
+    try {
+      const keys = await new Promise((res, rej) => {
+        const req = db.transaction("chunks").objectStore("chunks").getAllKeys();
+        req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error);
+      });
+      return keys.filter(k => typeof k === "string");
+    } finally { db.close(); }
+  } catch (e) { return []; }
+}
+async function allIDBNamesAsync() {
+  return [...new Set([...allIDBNames(), ...(await metaIDBNames())])];
 }
 function openIDB(name) {
   return new Promise((resolve, reject) => {
@@ -372,7 +407,7 @@ async function idbWriter(id, targetBytes, dbName) {
 }
 async function idbStats() {
   let count = 0, bytes = 0;
-  for (const name of allIDBNames()) {
+  for (const name of await allIDBNamesAsync()) {
     const db = await openIDB(name);
     try {
       const keys = await new Promise((resolve, reject) => {
@@ -587,13 +622,14 @@ async function release() {
       if (window.indexedDB) {
         const s = await idbStats();
         if (s.count) { freed += s.bytes; n += s.count; log("[+] IndexedDB 中有 " + s.count + " 块，约 " + fmt(s.bytes)); }
-        let names = allIDBNames();
+        let names = await allIDBNamesAsync();
         try {
           if (indexedDB.databases) {
-            const listed = (await indexedDB.databases()).map(d => d.name).filter(x => x && x.startsWith("ahei-fill"));
+            const listed = (await indexedDB.databases()).map(d => d.name).filter(x => x && x.startsWith("ahei-fill") && x !== META_DB);
             names = [...new Set([...names, ...listed])];
           }
         } catch (e) {}
+        log("[+] 登记库 " + names.length + " 个");
         let done = 0, failed = [];
         for (const nm of names) {
           try {
@@ -604,6 +640,9 @@ async function release() {
         }
         log("[+] IndexedDB 删除完成 " + done + "/" + names.length + " 个库" + (failed.length ? "，失败 " + failed.length + " 个（关掉其他本站标签页再释放）" : ""));
         try { localStorage.setItem("idbNames", JSON.stringify(failed)); for(const nm of names){ if(!failed.includes(nm)) localStorage.removeItem("idbName:"+nm); } } catch (e) {}
+        // Reset the meta registry, keeping only names that failed to delete.
+        await new Promise(res => { const r = indexedDB.deleteDatabase(META_DB); r.onsuccess = res; r.onerror = res; r.onblocked = res; });
+        for (const nm of failed) metaPutName(nm);
       }
     } catch (e) { log("[-] IndexedDB 清理失败: " + e.message); }
     try {
@@ -645,7 +684,7 @@ async function releasePart() {
     // IndexedDB: delete chunks until amount reached (8MB granularity)
     try {
       if (window.indexedDB && remain > 0) {
-        for (const nm of allIDBNames()) {
+        for (const nm of await allIDBNamesAsync()) {
         if (remain <= 0) break;
         const db = await openIDB(nm);
         try {
@@ -755,9 +794,9 @@ for (const id of ["totalGB", "freeGB"]) {
   });
 }
 updateStorage();
-refreshStat().then(e => {
+refreshStat().then(async e => {
   if (e.usage > 0) log("[+] 检测到已有占用 " + fmt(e.usage) + "，可继续写入或一键释放");
-  log("[+] 就绪");
+  log("[+] 就绪，登记库 " + (await allIDBNamesAsync()).length + " 个");
 });
 </script>
 </body>
