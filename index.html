@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.22</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.24</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -109,12 +109,10 @@
 
   <div class="card">
     <h2>💾 存储占用控制</h2>
+    <div class="stat" id="written">本次已写入: 0 MB</div>
+    <div class="stat" id="speed">速度: —</div>
+    <div class="stat" id="stat">正在读取浏览器配额…</div>
     <div class="bar"><div id="barfill"></div></div>
-    <div class="statrow">
-      <div class="stat" id="written">本次已写入: 0 MB</div>
-      <div class="stat" id="speed">速度: —</div>
-      <div class="stat" id="stat">正在读取浏览器配额…</div>
-    </div>
 
     <label for="target">目标占用 (GB，0 = 写到浏览器上限为止)</label>
     <input type="number" id="target" value="0" min="0" step="0.1" inputmode="decimal">
@@ -403,7 +401,7 @@ async function idbWriter(id, targetBytes, dbName) {
       log("[+] 换新库继续写（旧库太大变慢）");
     }
   }
-  await Promise.all(pending);
+  try { await Promise.all(pending); } finally { try { db.close(); } catch (e) {} }
 }
 async function idbStats() {
   let count = 0, bytes = 0;
