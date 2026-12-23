@@ -73,7 +73,7 @@
   #threads button { background:transparent; border:0; border-radius:14px; padding:14px 0; }
   #threads button.on { background:linear-gradient(90deg,#0f9d76,#14b8a6); color:#fff; }
   .statrow { display:flex; gap:10px; margin:10px 0; }
-  .statrow .stat { flex:1; background:#f0f0f3; border-radius:14px; padding:14px 6px; margin:0; font-weight:600; font-size:13px; }
+  .statrow .stat { flex:1; background:linear-gradient(145deg,#f7f7fa,#e4e4ea); border:1px solid #d8d8e0; border-radius:14px; padding:12px 6px; margin:0; font-weight:700; font-size:15px; color:#222; box-shadow:inset 0 1px 0 #fff; }
 </style>
 </head>
 <body class="locked">
@@ -87,7 +87,7 @@
   </div>
 </div>
 <div class="wrap">
-  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.24</span></h1>
+  <h1><span class="brand">阿黑科技存储占用</span><span class="sub">STORAGE FILLER · v5.25</span></h1>
 
   <div class="storage-card">
     <h2>💾 存储占用</h2>
@@ -110,7 +110,11 @@
   <div class="card">
     <h2>💾 存储占用控制</h2>
     <div class="stat" id="written">本次已写入: 0 MB</div>
-    <div class="stat" id="speed">速度: —</div>
+    <div class="statrow">
+      <div class="stat"><div style="color:#888;font-size:12px">速度</div><div id="speed">—</div></div>
+      <div class="stat"><div style="color:#888;font-size:12px">平均</div><div id="avg">—</div></div>
+      <div class="stat"><div style="color:#888;font-size:12px">约剩</div><div id="eta">—</div></div>
+    </div>
     <div class="stat" id="stat">正在读取浏览器配额…</div>
     <div class="bar"><div id="barfill"></div></div>
 
@@ -514,13 +518,12 @@ async function fill() {
     smooth = smooth ? smooth * 0.6 + inst * 0.4 : inst;
     lastBytes = writtenTotal; lastTime = now;
     $("written").textContent = "本次已写入: " + fmt(writtenTotal);
-    let txt = sec > 1 ? "速度: " + fmt(smooth) + "/s（平均 " + fmt(writtenTotal / sec) + "/s）" : "";
+    $("speed").textContent = sec > 1 ? fmt(smooth) + "/s" : "—";
+    $("avg").textContent = sec > 1 ? fmt(writtenTotal / sec) + "/s" : "—";
     const tGB = parseFloat($("target").value) || 0;
-    if (tGB > 0 && smooth > 0) {
-      const left = tGB * GB - writtenTotal;
-      if (left > 0 && smooth > 1024) txt += "，约剩 " + Math.ceil(left / smooth) + " 秒";
-    }
-    $("speed").textContent = txt;
+    let eta = "—";
+    if (tGB > 0 && smooth > 1024) { const left = tGB * GB - writtenTotal; if (left > 0) eta = Math.ceil(left / smooth) + " 秒"; }
+    $("eta").textContent = eta;
     updateStorage();
   }, 500);
   $("fill").disabled = true; $("fill").textContent = "写入中…";
@@ -653,7 +656,7 @@ async function release() {
     } catch (e) { log("[!] Cache 清理失败（不影响其他引擎）: " + e.message); }
     writtenTotal = 0;
     $("written").textContent = "本次已写入: 0 MB";
-    $("speed").textContent = "";
+    $("speed").textContent = "—"; $("avg").textContent = "—"; $("eta").textContent = "—";
     if ($("freeGB").value !== "" && freed > 0) {
       const total = parseFloat($("totalGB").value) || Infinity;
       $("freeGB").value = Math.min(total,
